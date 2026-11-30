@@ -1,7 +1,7 @@
 import type { PluginBackendContext } from "learnharness-plugin-api";
-import { CHANGED_TOPIC, mergeFields, pickFields, type Entry } from "./contract.ts";
+import { CHANGED_TOPIC, mergeFields, pickFields, validateSubject, type Entry } from "./contract.ts";
 import { PRACTICE_INSTRUCTIONS } from "./instructions.ts";
-import { openStore, pruneEntries, savedSubjects, type Store } from "./store.ts";
+import { openStore, pruneEntries, renameSubject, savedSubjects, type Store } from "./store.ts";
 import { createProposeTool } from "./tool.ts";
 import { addImported, exportJson, exportMarkdown, parseJsonExport } from "./transfer.ts";
 import { checkForUpdate, installUpdate, type UpdateInfo } from "./update.ts";
@@ -92,6 +92,18 @@ export function activate(ctx: PluginBackendContext): void {
 		});
 		notify();
 		return { entry: deleted };
+	});
+
+	/** Rename a subject on every entry; renaming to an existing subject merges them. */
+	register("rename-subject", input => {
+		if (typeof input.from !== "string" || !input.from) throw new Error("Choose a subject to rename.");
+		const from = input.from;
+		const to = validateSubject(input.to);
+		if (!savedSubjects(store.get()).includes(from)) throw new Error("That subject no longer exists.");
+		if (to === from) return { renamed: 0, subject: to };
+		const renamed = store.change(state => renameSubject(state, from, to, new Date().toISOString()));
+		notify();
+		return { renamed, subject: to };
 	});
 
 	const stamp = () => new Date().toISOString().slice(0, 10);

@@ -70,6 +70,14 @@ export function validateFields(value: unknown): EntryFields {
 	return out as EntryFields;
 }
 
+/** Validate a subject name on its own (for renaming a whole subject). */
+export function validateSubject(value: unknown): string {
+	if (typeof value !== "string" || !value.trim()) throw new Error("Subject is required.");
+	const subject = value.trim();
+	if (subject.length > FIELD_LIMITS.subject) throw new Error(`Subject must be at most ${FIELD_LIMITS.subject} characters.`);
+	return subject;
+}
+
 /** Validate a partial edit merged onto existing fields. */
 export function mergeFields(current: EntryFields, edits: unknown): EntryFields {
 	if (edits === undefined) return validateFields(current);

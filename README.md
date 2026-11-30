@@ -43,6 +43,10 @@ Each entry has:
 - The problem statement and a link back to the session. Long problems are clipped to
   about six lines in the library, with a **Show more** toggle
 
+To fix or merge subjects (say, "ML" and "Machine Learning"), click the pencil on a
+subject's header in the library and rename it. Renaming it to an existing subject merges
+the two.
+
 Everything is editable afterwards:
 
 ![Editing a saved mistake](docs/edit.png)
