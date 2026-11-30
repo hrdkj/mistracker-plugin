@@ -32,7 +32,8 @@ export const MISS_CLASS_CAUSES: Record<string, readonly Cause[]> = {
 /** Version of the built-in rules for how an entry is written (instructions.ts WRITING_RULES).
  * Bump it in a release that changes those rules: saved entries written under an older
  * version are then offered a rewrite in the library.
- * 1: up to 0.3.0. 2: 0.4.0, word limits, one idea per sentence, How to avoid as a command. */
+ * 1: up to 0.3.0. 2: 0.4.0, word limits, one idea per sentence, How to avoid as a command,
+ * one gap per entry, code templates outside the word limit. */
 export const WRITING_FORMAT = 2;
 
 /** Maximum length of the learner's own writing-style instructions. */

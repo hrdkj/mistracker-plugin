@@ -12,10 +12,10 @@ export const ENTRY_PARAMETERS = {
 	type: "object",
 	properties: {
 		subject: { type: "string", minLength: 1, maxLength: FIELD_LIMITS.subject, description: "Broad course-level subject, e.g. Statistics, Biology, Machine Learning." },
-		concept: { type: "string", minLength: 1, maxLength: FIELD_LIMITS.concept, description: "Short name for the idea the learner got wrong, or for the better method, a few words. Markdown; math in LaTeX." },
+		concept: { type: "string", minLength: 1, maxLength: FIELD_LIMITS.concept, description: "Short name for the idea the learner got wrong, or for the better method." },
 		cause: { type: "string", enum: [...CAUSES], description: `What went wrong: ${CAUSES.map(cause => `"${cause}": ${CAUSE_MEANINGS[cause]}`).join("; ")}.` },
-		whyHappened: { type: "string", minLength: 1, maxLength: FIELD_LIMITS.whyHappened, description: "One or two first-person sentences (\"I…\"), at most 25 words each, stating the exact step I took and the wrong assumption behind it. Markdown; math in LaTeX." },
-		howToAvoid: { type: "string", minLength: 1, maxLength: FIELD_LIMITS.howToAvoid, description: "One or two plain sentences, at most 20 words each, no bullets: the cue in a problem that should trigger the fix, and the action to take, written as a command (\"When <cue>, <do this>.\"). Specific to this trap; do not repeat the concept's formula. Markdown; math in LaTeX." },
+		whyHappened: { type: "string", minLength: 1, maxLength: FIELD_LIMITS.whyHappened, description: "In first person: the exact step I took and the wrong assumption behind it." },
+		howToAvoid: { type: "string", minLength: 1, maxLength: FIELD_LIMITS.howToAvoid, description: "The cue in a problem that should trigger the fix, and the action to take." },
 	},
 	required: ["subject", "concept", "cause", "whyHappened", "howToAvoid"],
 	additionalProperties: false,
@@ -29,7 +29,7 @@ export function createProposeTool(ctx: PluginBackendContext, store: Store, conte
 	return {
 		name: TOOL_NAME,
 		label: "Propose mistake entry",
-		description: "Propose one mistake-tracker entry for a meaningful thinking gap or a clearly worse method, right after concluding a problem. The learner confirms or dismisses it; nothing is saved without them." + subjectHint,
+		description: "Propose one mistake-tracker entry for a meaningful thinking gap or a clearly worse method, right after concluding a problem. Write every field by the Mistracker writing rules. The learner confirms or dismisses it; nothing is saved without them." + subjectHint,
 		parameters: ENTRY_PARAMETERS as never,
 		execute: async (toolCallId, params, signal) => {
 			if (signal?.aborted || ctx.signal.aborted) throw new Error("Mistracker tool cancelled");

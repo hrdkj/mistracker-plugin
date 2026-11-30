@@ -187,7 +187,7 @@ test("plugin problem poses are recognized through their snapshot", () => {
 });
 
 test("instructions ask for short human notes with LaTeX and code formatting", () => {
-	const { registrations } = setup();
+	const { registrations, tool } = setup();
 	const text = (registrations.instructions[0] as { text: string }).text;
 	assert.match(text, /first person/);
 	assert.match(text, /Do not write "the learner"/);
@@ -201,6 +201,13 @@ test("instructions ask for short human notes with LaTeX and code formatting", ()
 	assert.match(text, /at most 25 words each/);
 	assert.match(text, /at most 20 words each/);
 	assert.match(text, /write the action to take as a command/);
+	assert.match(text, /LaTeX or code span counts as one word/);
+	assert.match(text, /does not count toward the word limit/);
+	assert.match(text, /An entry covers exactly one gap/);
+	assert.match(text, /Propose a second entry, in its own call, only when/);
+	assert.match(text, /Never propose more than two/);
+	assert.doesNotMatch(text, /Mermaid|Next time/);
+	assert.doesNotMatch(JSON.stringify(tool().parameters), /words each/, "length rules live only in the instructions");
 	assert.doesNotMatch(text, /encode line breaks/, "escaped line breaks made the agent write a literal \\n");
 });
 

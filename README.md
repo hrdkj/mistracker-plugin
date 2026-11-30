@@ -25,7 +25,9 @@ The agent is told to stay quiet unless the miss is worth remembering:
 | A correct answer, but with a clearly worse method than the standard one | One entry (Better method) |
 | A correct answer with a sound method | No |
 
-At most one entry per problem, and only after the agent concludes it. The agent reuses
+One entry per problem, for the bigger gap, and only after the agent concludes it. When an
+answer shows two separate gaps that are both major, you get one entry for each, never more
+than two. Each entry covers one gap. The agent reuses
 your existing subjects where they fit, so entries group cleanly. It never mentions the
 tracker in its replies; the card is the only trace.
 
