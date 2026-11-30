@@ -55,7 +55,43 @@ Dismiss and Delete can be undone. A dismissed proposal keeps an **Undo** link on
 session card, and a deleted entry collapses to an **Undo** row in the library and on its
 session card. Dismissed and deleted entries are kept for 7 days, then removed for good the
 next time LearnHarness starts. Proposals you never save or dismiss are removed the same way,
-7 days after they were proposed.
+7 days after they were proposed. Imported drafts (below) stay until you review them.
+
+## Your writing style
+
+In Mistracker's settings (**Settings → Community plugins → Mistracker**), **Writing style**
+takes your own instructions for how entries should read: tone, length, language, or anything
+to always include ("Write in Spanish", "Keep each note under 20 words", "In How to avoid, give
+a quick check I can do on paper"). Your style goes after the built-in rules, which you can
+read under **Show the default writing rules**. It changes how entries are written, never when
+one is proposed or which fields it has. It applies to the practice agent's next proposals,
+to imports and to rewrites. **Reset to default** clears it.
+
+## Import from practice sessions
+
+**Import from practice sessions** in the settings finds finished practice problems where you
+had a real miss (not a slip, and not dismissed) but got no mistake entry, for example sessions
+from before you installed Mistracker. **Find problems** only reads your sessions. **Draft N
+entries** then asks a model to write one entry per problem from its transcript, or to skip a
+problem with nothing worth recording.
+
+Drafts wait under **To review** at the top of the library, with **Save**, **Edit** and
+**Dismiss**. Nothing is saved without you. Each problem is drafted at most once, even after
+you dismiss its draft. A draft that failed is tried again on the next import.
+
+Drafting and rewriting use the **Drafting model** in the settings, or the LearnHarness
+default model if you don't pick one. Each drafted or rewritten entry is one model request,
+which can cost money on paid connections.
+
+## Rewrites after a release or a style change
+
+Each entry remembers which version of the writing rules and which writing style it was
+written in. When a release changes the rules, or you change your style, the library offers
+**Suggest N rewrites** for the entries written under the old ones. Each suggestion shows the
+current and suggested text side by side under **To review**: **Accept** it, **Edit** it
+first, or **Keep current**. Rewrites change the concept, why and how to avoid; the subject
+and cause stay as they are. The model reads the original session when it is still there, so
+the facts stay right.
 
 ## Export and import
 
@@ -104,6 +140,10 @@ npm run package        # writes release/mistracker-<version>.zip
 
 `install-dev` respects `LH_DATA_DIR` if you use a different learning-data profile.
 Restart the app after installing changed code; LearnHarness has no plugin hot reload.
+
+When you change how entries are written (`WRITING_RULES` in `src/instructions.ts`), bump
+`WRITING_FORMAT` in `src/contract.ts` in the same release. That is what makes the library
+offer rewrites for entries written under the old rules.
 
 ## Known limits
 

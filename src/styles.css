@@ -100,3 +100,30 @@
 .mt-root .mt-settings-text { margin: 2px 0 0; }
 .mt-root .mt-settings-status { margin: 6px 0 0; }
 .mt-root .mt-settings-status:empty { display: none; }
+.mt-root [hidden] { display: none !important; }
+
+/* Settings: writing style and model */
+.mt-root .mt-style-input { margin-top: 10px; min-height: 120px; }
+.mt-root .mt-rules { margin-top: 8px; }
+.mt-root .mt-rules-summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--muted-foreground, #8889); }
+.mt-root .mt-rules-text { margin: 6px 0 0; padding: 8px 10px; max-height: 320px; overflow: auto; border: 1px solid var(--border, #8885); border-radius: 6px; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mt-root .mt-model-picker { margin-top: 10px; max-width: 420px; }
+.mt-root .mt-job { margin-top: 6px; }
+
+/* Library: job progress, rewrite offer and review queue */
+.mt-root .mt-job-area .mt-job { margin: 0 0 12px; }
+.mt-root .mt-notice { margin-bottom: 12px; }
+.mt-root .mt-notice-text { margin: 0; }
+.mt-root .mt-review { margin-bottom: 20px; }
+.mt-root .mt-review-title { font-size: 15px; font-weight: 600; margin: 0 0 8px; }
+.mt-root .mt-review-item { margin-bottom: 10px; }
+.mt-root .mt-review-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.mt-root .mt-review-head .mt-card-title { margin-bottom: 0; }
+.mt-root .mt-review-problem { margin-top: 8px; }
+.mt-root .mt-review-problem .mt-problem { margin-top: 4px; color: var(--muted-foreground, #8889); }
+.mt-root .mt-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.mt-root .mt-compare-column { min-width: 0; }
+.mt-root .mt-compare-column > .mt-field-label { margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.04em; }
+@media (max-width: 760px) {
+  .mt-root .mt-compare { grid-template-columns: 1fr; }
+}

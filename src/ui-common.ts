@@ -9,6 +9,16 @@ export function subscribeRefresh(signal: AbortSignal, refresh: () => void): void
 	signal.addEventListener("abort", () => refreshers.delete(refresh), { once: true });
 }
 
+/** Refresh hooks for import and rewrite progress; fed by the job topic and onResync. */
+export const jobRefreshers = new Set<() => void>();
+
+export function subscribeJob(signal: AbortSignal, refresh: () => void): void {
+	jobRefreshers.add(refresh);
+	signal.addEventListener("abort", () => jobRefreshers.delete(refresh), { once: true });
+}
+
+export const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+
 /** A child scope that is replaced on each re-render and dies with its parent. */
 export function childScope(parent: AbortSignal): AbortController {
 	const controller = new AbortController();

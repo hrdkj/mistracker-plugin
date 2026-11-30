@@ -1,10 +1,15 @@
-/** Mistracker settings: export and import entries, and update the plugin from GitHub. */
+/** Mistracker settings: writing style, drafting model, import from practice sessions,
+ * export and import entries, and update the plugin from GitHub. */
 import type { PluginFrontendContext } from "learnharness-plugin-api";
+import { CUSTOM_STYLE_LIMIT, type JobStatus, type Settings } from "./contract.ts";
 import { el } from "./form.ts";
-import { button, childScope, errorText } from "./ui-common.ts";
+import { mountJobLine } from "./job.ts";
+import { button, childScope, errorText, plural } from "./ui-common.ts";
 
 interface ExportFile { filename: string; content: string }
 interface UpdateCheck { current: string; latest?: string; newer?: boolean; installed?: string }
+interface SettingsView { settings: Settings; defaultRules: string; model: string | null; modelError?: string }
+interface ScanResult { sessions: number; busy: number; problems: number; model: string | null; modelError?: string }
 
 function download(doc: Document, file: ExportFile, type: string): void {
 	const url = URL.createObjectURL(new Blob([file.content], { type }));
@@ -34,7 +39,7 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 		error.setAttribute("role", "alert");
 		box.append(actions, status, error);
 		root.append(box);
-		return { actions, status, error };
+		return { box, actions, status, error };
 	};
 	/** Run one action at a time per section, showing its result or error. */
 	const runner = (parts: { status: HTMLElement; error: HTMLElement }) => {
@@ -53,6 +58,101 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 			}
 		};
 	};
+
+	const writing = section("Writing style", "Describe how you want your entries written: tone, length, language, or anything to always include. It applies to the practice agent's new proposals, to imports and to rewrites. Leave it empty to use the default rules.");
+	const runWriting = runner(writing);
+	const styleInput = el(doc, "textarea", "mt-input mt-textarea mt-style-input");
+	styleInput.rows = 6;
+	styleInput.maxLength = CUSTOM_STYLE_LIMIT;
+	styleInput.placeholder = "For example: Write in Spanish. Keep each note under 25 words. In How to avoid, give a quick check I can do on paper.";
+	styleInput.setAttribute("aria-label", "Writing style");
+	styleInput.disabled = true;
+	const rules = el(doc, "details", "mt-rules");
+	const rulesText = el(doc, "pre", "mt-rules-text");
+	rules.append(el(doc, "summary", "mt-rules-summary", "Show the default writing rules"), rulesText);
+	writing.actions.before(styleInput, rules);
+	const saveStyle = (customStyle: string) => runWriting(async () => {
+		const result = await ctx.call<{ settings: Settings; outdated: number }>("save-settings", { customStyle });
+		styleInput.value = result.settings.customStyle;
+		const base = result.settings.customStyle ? "Saved. New proposals, imports and rewrites follow your style." : "Saved. Entries use the default rules.";
+		const outdated = result.outdated ? ` ${plural(result.outdated, "saved entry was", "saved entries were")} written in another style; you can rewrite them from the Mistracker library.` : "";
+		return base + outdated;
+	});
+	button(ctx, writing.actions, signal, { label: "Save style", onClick: () => saveStyle(styleInput.value) });
+	button(ctx, writing.actions, signal, { label: "Reset to default", variant: "ghost", onClick: () => saveStyle("") });
+
+	const model = section("Drafting model", "Imports and rewrites use this model, one request per entry. Requests can cost money on paid connections.");
+	const runModel = runner(model);
+	const pickerSlot = el(doc, "div", "mt-model-picker");
+	model.actions.before(pickerSlot);
+	const describeModel = (view: Pick<SettingsView, "model" | "modelError">, chosen: boolean) => {
+		if (!view.model) throw new Error(view.modelError ?? "No model is available.");
+		return chosen ? `Using ${view.model}.` : `Using ${view.model}, the LearnHarness default.`;
+	};
+	const saveModel = (value: Settings["model"] | null) => runModel(async () => {
+		await ctx.call("save-settings", { model: value });
+		const view = await ctx.call<SettingsView>("get-settings", {});
+		modelPicker?.update({ value: view.settings.model });
+		return describeModel(view, !!view.settings.model);
+	});
+	let modelPicker: ReturnType<PluginFrontendContext["ui"]["mountModelPicker"]> | undefined;
+	button(ctx, model.actions, signal, { label: "Use the default model", variant: "ghost", onClick: () => saveModel(null) });
+
+	const importing = section("Import from practice sessions", "Find finished practice problems where you had a real miss but got no mistake entry, such as sessions from before you installed Mistracker, and draft one entry for each. Drafts wait for your review at the top of the Mistracker library; nothing is saved without you.");
+	const runImport = runner(importing);
+	const confirm = el(doc, "div", "mt-actions");
+	confirm.hidden = true;
+	importing.actions.after(confirm);
+	let confirmScope = childScope(signal);
+	const job = mountJobLine(ctx, importing.box, signal, {
+		kinds: ["import"],
+		showLast: true,
+		onJob: current => {
+			if (current?.running) confirm.hidden = true;
+		},
+	});
+	button(ctx, importing.actions, signal, {
+		label: "Find problems",
+		variant: "outline",
+		onClick: () => runImport(async () => {
+			confirmScope.abort();
+			confirmScope = childScope(signal);
+			confirm.replaceChildren();
+			confirm.hidden = true;
+			const scan = await ctx.call<ScanResult>("scan-sessions", {});
+			const busy = scan.busy ? ` ${plural(scan.busy, "session is", "sessions are")} busy right now and ${scan.busy === 1 ? "was" : "were"} skipped.` : "";
+			if (!scan.problems) return `No new problems to import from ${plural(scan.sessions, "practice session", "practice sessions")}.${busy}`;
+			const found = `Found ${plural(scan.problems, "problem", "problems")} to draft in ${plural(scan.sessions, "practice session", "practice sessions")}.${busy}`;
+			if (!scan.model) throw new Error(`${found} ${scan.modelError ?? "No model is available."}`);
+			confirm.hidden = false;
+			button(ctx, confirm, confirmScope.signal, {
+				label: `Draft ${plural(scan.problems, "entry", "entries")}`,
+				onClick: () => runImport(async () => {
+					await ctx.call<{ job: JobStatus }>("start-import", {});
+					confirm.hidden = true;
+					await job.load(true);
+					return "";
+				}),
+			});
+			return `${found} Drafting uses ${scan.model}, one request per problem.`;
+		}),
+	});
+	button(ctx, importing.actions, signal, { label: "Open library", variant: "link", onClick: () => ctx.app.openView("library") });
+
+	void (async () => {
+		try {
+			const view = await ctx.call<SettingsView>("get-settings", {});
+			if (signal.aborted) return;
+			styleInput.value = view.settings.customStyle;
+			styleInput.disabled = false;
+			rulesText.textContent = view.defaultRules;
+			modelPicker = ctx.ui.mountModelPicker(pickerSlot, { value: view.settings.model, onChange: value => saveModel(value) }, { signal });
+			try { model.status.textContent = describeModel(view, !!view.settings.model); }
+			catch (failure) { model.error.textContent = errorText(failure); }
+		} catch (failure) {
+			if (!signal.aborted) writing.error.textContent = errorText(failure);
+		}
+	})();
 
 	const data = section("Data", "Export your saved mistakes as Markdown to read or give to an AI, or as JSON to back them up. Importing a JSON export adds the entries you don't have yet and updates ones it has newer edits for.");
 	const runData = runner(data);

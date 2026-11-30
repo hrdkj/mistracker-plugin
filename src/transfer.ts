@@ -40,7 +40,9 @@ export function exportMarkdown(state: StoreState, now = new Date()): string {
 }
 
 export function exportJson(state: StoreState, now = new Date()): JsonExport {
-	return { format: EXPORT_FORMAT, version: EXPORT_VERSION, exportedAt: now.toISOString(), entries: savedEntries(state) };
+	// A suggested rewrite is a pending review in this library, not part of the entry.
+	const entries = savedEntries(state).map(({ rewrite: _pending, ...entry }) => entry);
+	return { format: EXPORT_FORMAT, version: EXPORT_VERSION, exportedAt: now.toISOString(), entries };
 }
 
 const INVALID = "That file is not a Mistracker JSON export. Nothing was imported.";
@@ -82,6 +84,8 @@ export function parseJsonExport(raw: string, now = new Date()): Entry[] {
 			toolCallId: text(input.toolCallId),
 			createdAt,
 			updatedAt,
+			...(input.origin === "import" ? { origin: "import" as const } : {}),
+			...(typeof input.style === "string" && input.style ? { style: input.style } : {}),
 		} satisfies Entry;
 	});
 }

@@ -2,6 +2,8 @@
 
 export const TOOL_NAME = "propose_mistake";
 export const CHANGED_TOPIC = "changed";
+/** Progress of an import or rewrite job; carries no data, re-read with get-job. */
+export const JOB_TOPIC = "job";
 
 /** What went wrong, as the learner reads it. The agent picks one; it is the only classification stored. */
 export const CAUSES = ["Misconception", "Mix-up", "Never learned", "Forgot", "Didn't apply", "Wrong steps", "Better method"] as const;
@@ -19,6 +21,23 @@ export const CAUSE_MEANINGS: Record<Cause, string> = {
 	"Better method": "they solved it correctly, but with a clearly worse method than the standard one the problem was built around (no miss)",
 };
 
+/** Causes that follow from each `conclude` miss class; `careless` and no miss have none. */
+export const MISS_CLASS_CAUSES: Record<string, readonly Cause[]> = {
+	structural: ["Misconception"],
+	discrimination: ["Mix-up"],
+	execution: ["Wrong steps"],
+	cue: ["Never learned", "Forgot", "Didn't apply"],
+};
+
+/** Version of the built-in rules for how an entry is written (instructions.ts WRITING_RULES).
+ * Bump it in a release that changes those rules: saved entries written under an older
+ * version are then offered a rewrite in the library.
+ * 1: up to 0.3.0. 2: 0.4.0, word limits, one idea per sentence, How to avoid as a command. */
+export const WRITING_FORMAT = 2;
+
+/** Maximum length of the learner's own writing-style instructions. */
+export const CUSTOM_STYLE_LIMIT = 2000;
+
 export type EntryStatus = "pending" | "saved" | "dismissed" | "deleted";
 
 /** Unsaved entries (pending, dismissed, deleted) are kept this long after their last change, then pruned at startup. */
@@ -33,15 +52,46 @@ export interface EntryFields {
 	howToAvoid: string;
 }
 
+/** The fields a rewrite may change; subject and cause stay as the learner left them. */
+export type RewriteFields = Pick<EntryFields, "concept" | "whyHappened" | "howToAvoid">;
+
+/** A suggested rewrite of a saved entry in the current writing style, awaiting review. */
+export interface Rewrite extends RewriteFields {
+	style: string;
+	createdAt: string;
+}
+
 export interface Entry extends EntryFields {
 	id: string;
 	status: EntryStatus;
 	chatId: string;
 	sessionTitle: string;
 	problemStatement: string;
+	/** The propose_mistake call for agent proposals; the conclude call for imported drafts. */
 	toolCallId: string;
 	createdAt: string;
 	updatedAt: string;
+	/** "import" for drafts made from past sessions; absent for the practice agent's proposals. */
+	origin?: "import";
+	/** Writing format and custom style the text was written in (see styleKey); absent means format 1, default style. */
+	style?: string;
+	rewrite?: Rewrite;
+}
+
+/** Plugin settings, edited in Mistracker's settings page. */
+export interface Settings {
+	/** Model for drafting imports and rewrites; absent uses the host's conversation default. */
+	model?: { provider: string; id: string };
+	/** The learner's own instructions for how entries are written; empty for the defaults. */
+	customStyle: string;
+}
+
+/** Validate the learner's writing-style text; returns it trimmed. */
+export function validateCustomStyle(value: unknown): string {
+	if (typeof value !== "string") throw new Error("Writing style must be text.");
+	const style = value.trim();
+	if (style.length > CUSTOM_STYLE_LIMIT) throw new Error(`Writing style must be at most ${CUSTOM_STYLE_LIMIT} characters.`);
+	return style;
 }
 
 export const FIELD_LIMITS: Record<Exclude<keyof EntryFields, "cause">, number> = {
@@ -90,4 +140,22 @@ export function mergeFields(current: EntryFields, edits: unknown): EntryFields {
 export function pickFields(entry: EntryFields): EntryFields {
 	const { subject, concept, cause, whyHappened, howToAvoid } = entry;
 	return { subject, concept, cause, whyHappened, howToAvoid };
+}
+
+/** Progress of the one import or rewrite job that can run at a time. */
+export interface JobStatus {
+	kind: "import" | "rewrite";
+	/** Display name of the model writing the entries. */
+	model: string;
+	total: number;
+	done: number;
+	/** Entries drafted (import) or rewrites suggested (rewrite). */
+	written: number;
+	/** Import only: problems the drafter judged not worth an entry. */
+	empty: number;
+	failed: number;
+	running: boolean;
+	cancelled: boolean;
+	/** Message of the latest failure. */
+	error?: string;
 }
