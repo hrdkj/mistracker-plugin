@@ -115,6 +115,25 @@ export function savedSubjects(state: StoreState): string[] {
 	return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
 }
 
+/** Subjects to offer a drafter: saved ones (most used first), then those of imported drafts
+ * still waiting for review, so one import run stays consistent with itself. */
+export function knownSubjects(state: StoreState): string[] {
+	const subjects = savedSubjects(state);
+	for (const entry of Object.values(state.entries)) {
+		if (entry.status === "pending" && entry.origin === "import" && !subjects.includes(entry.subject)) subjects.push(entry.subject);
+	}
+	return subjects;
+}
+
+/** Subjects of the session's entries, saved or waiting for review. */
+export function sessionSubjects(state: StoreState, chatId: string): string[] {
+	const subjects = new Set<string>();
+	for (const entry of Object.values(state.entries)) {
+		if (entry.chatId === chatId && (entry.status === "saved" || entry.status === "pending")) subjects.add(entry.subject);
+	}
+	return [...subjects];
+}
+
 /** Move every entry (any status, so Undo stays consistent) from one subject to another.
  * Renaming to an existing subject merges the two. Returns the number of saved entries moved. */
 export function renameSubject(state: StoreState, from: string, to: string, now: string): number {

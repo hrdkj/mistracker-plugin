@@ -181,3 +181,19 @@ test("only one job runs at a time", async () => {
 	await assert.rejects(async () => call("start-rewrite"), /already running/);
 	await jobDone();
 });
+
+test("drafts from one session run in order and see the subjects chosen before them", async () => {
+	const { call, started, jobDone } = host({
+		respond: (_definition, task) => {
+			if (task.input.key === "s1:c1") return { entry: { ...drafted, subject: "Statistics" } };
+			if (task.input.key === "s1:c6") return { entry: { ...drafted, cause: "Mix-up", subject: "Statistics" } };
+			return { entry: null };
+		},
+	});
+	await call("start-import");
+	await jobDone();
+	const prompt = (key: string) => started.find(task => task.options.input.key === key)!.options.prompt as string;
+	assert.doesNotMatch(prompt("s1:c1"), /Subjects already used/);
+	assert.match(prompt("s1:c6"), /Subjects already used for this session: "Statistics"\./);
+	assert.match(prompt("s1:c6"), /Existing subjects \(reuse one only if this problem belongs to that course\): "Statistics"\./, "drafts waiting for review count as existing subjects");
+});

@@ -4,7 +4,7 @@ import { CHANGED_TOPIC, JOB_TOPIC, mergeFields, pickFields, validateCustomStyle,
 import { findMissedProblems, problemForEntry, type MissedProblem, type ProblemContext, type SessionRecord } from "./backfill.ts";
 import { DRAFT_WORKER, REWRITE_WORKER, checkDraft, checkRewrite, draftPrompt, draftWorker, rewritePrompt, rewriteWorker, type DraftInput, type RewriteInput } from "./drafting.ts";
 import { WRITING_RULES, practiceInstructions } from "./instructions.ts";
-import { entryStyle, openStore, outdatedEntries, pruneEntries, renameSubject, reviewEntries, savedSubjects, styleKey, type Store } from "./store.ts";
+import { entryStyle, knownSubjects, openStore, outdatedEntries, pruneEntries, renameSubject, reviewEntries, savedSubjects, sessionSubjects, styleKey, type Store } from "./store.ts";
 import { createProposeTool } from "./tool.ts";
 import { addImported, exportJson, exportMarkdown, parseJsonExport } from "./transfer.ts";
 import { checkForUpdate, installUpdate, type UpdateInfo } from "./update.ts";
@@ -40,7 +40,10 @@ function modelInput(value: unknown): Settings["model"] {
 interface JobItem {
 	definition: string;
 	input: unknown;
-	prompt: string;
+	/** Built when the task starts, so it can see results of earlier tasks in its group. */
+	prompt(): string;
+	/** Items of one group run one after another (an import's problems from one session). */
+	group?: string;
 	apply(result: unknown): "written" | "empty" | "skipped";
 }
 
@@ -201,38 +204,50 @@ export function activate(ctx: PluginBackendContext): void {
 	const activeTasks = new Set<string>();
 
 	const runJob = async (status: JobStatus, items: JobItem[], model: PluginModelSpec) => {
-		let next = 0;
-		const lane = async () => {
-			while (next < items.length && !status.cancelled && !ctx.signal.aborted) {
-				const item = items[next++]!;
-				try {
-					const task = ctx.workers.start(item.definition, {
-						requestId: randomUUID(), input: item.input, prompt: item.prompt, model, purpose: "user",
-						maxTurns: TASK_MAX_TURNS, timeoutMs: TASK_TIMEOUT_MS,
-					});
-					activeTasks.add(task.id);
-					let outcome;
-					try { outcome = await ctx.workers.wait(task.id, ctx.signal); }
-					finally { activeTasks.delete(task.id); }
-					if (ctx.signal.aborted) return;
-					if (outcome.status === "succeeded") {
-						const kind = item.apply(outcome.result);
-						if (kind === "written") status.written++;
-						else if (kind === "empty") status.empty++;
-					} else if (outcome.status !== "cancelled") {
-						status.failed++;
-						status.error = outcome.error.message;
-					}
-				} catch (error) {
-					if (ctx.signal.aborted) return;
+		const runItem = async (item: JobItem) => {
+			try {
+				const task = ctx.workers.start(item.definition, {
+					requestId: randomUUID(), input: item.input, prompt: item.prompt(), model, purpose: "user",
+					maxTurns: TASK_MAX_TURNS, timeoutMs: TASK_TIMEOUT_MS,
+				});
+				activeTasks.add(task.id);
+				let outcome;
+				try { outcome = await ctx.workers.wait(task.id, ctx.signal); }
+				finally { activeTasks.delete(task.id); }
+				if (ctx.signal.aborted) return;
+				if (outcome.status === "succeeded") {
+					const kind = item.apply(outcome.result);
+					if (kind === "written") status.written++;
+					else if (kind === "empty") status.empty++;
+				} else if (outcome.status !== "cancelled") {
 					status.failed++;
-					status.error = messageOf(error);
+					status.error = outcome.error.message;
 				}
-				status.done++;
-				notifyJob();
+			} catch (error) {
+				if (ctx.signal.aborted) return;
+				status.failed++;
+				status.error = messageOf(error);
+			}
+			status.done++;
+			notifyJob();
+		};
+		const groups = new Map<string, JobItem[]>();
+		items.forEach((item, index) => {
+			const key = item.group ?? `#${index}`;
+			groups.set(key, [...(groups.get(key) ?? []), item]);
+		});
+		const queue = [...groups.values()];
+		let next = 0;
+		/** Each lane takes the next group and runs its items one after another. */
+		const lane = async () => {
+			while (next < queue.length && !status.cancelled && !ctx.signal.aborted) {
+				for (const item of queue[next++]!) {
+					if (status.cancelled || ctx.signal.aborted) return;
+					await runItem(item);
+				}
 			}
 		};
-		try { await Promise.all(Array.from({ length: Math.min(CONCURRENCY, items.length) }, lane)); }
+		try { await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, lane)); }
 		finally {
 			status.running = false;
 			notifyJob();
@@ -278,12 +293,13 @@ export function activate(ctx: PluginBackendContext): void {
 		return { sessions, busy, problems: problems.length, model, modelError };
 	});
 
-	const draftItem = (problem: MissedProblem, subjects: string[], customStyle: string, style: string): JobItem => {
+	const draftItem = (problem: MissedProblem, customStyle: string, style: string): JobItem => {
 		const input: DraftInput = { key: problem.key, causes: [...problem.causes] };
 		return {
 			definition: DRAFT_WORKER,
 			input,
-			prompt: draftPrompt(problem, subjects, customStyle),
+			group: problem.chatId,
+			prompt: () => draftPrompt(problem, knownSubjects(store.get()), sessionSubjects(store.get(), problem.chatId), customStyle),
 			apply: result => {
 				const fields = checkDraft(result, input);
 				const kind = store.change(state => {
@@ -321,9 +337,8 @@ export function activate(ctx: PluginBackendContext): void {
 		const model = await resolveModel();
 		const { problems } = scan();
 		const { customStyle } = store.get().settings;
-		const subjects = savedSubjects(store.get());
 		const style = currentStyle();
-		return { job: startJob("import", problems.map(problem => draftItem(problem, subjects, customStyle, style)), model) };
+		return { job: startJob("import", problems.map(problem => draftItem(problem, customStyle, style)), model) };
 	});
 
 	const rewriteItem = (entry: Entry, problem: ProblemContext | undefined, customStyle: string, style: string): JobItem => {
@@ -331,7 +346,7 @@ export function activate(ctx: PluginBackendContext): void {
 		return {
 			definition: REWRITE_WORKER,
 			input,
-			prompt: rewritePrompt(entry, problem, customStyle),
+			prompt: () => rewritePrompt(entry, problem, customStyle),
 			apply: result => {
 				const fields = checkRewrite(result);
 				const kind = store.change(state => {
