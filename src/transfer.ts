@@ -71,6 +71,7 @@ export function parseJsonExport(raw: string, now = new Date()): Entry[] {
 		let fields;
 		try { fields = validateFields(input); } catch (error) { throw new Error(`Entry ${index + 1}: ${(error as Error).message} Nothing was imported.`); }
 		const createdAt = isoDate(input.createdAt, stamp);
+		const updatedAt = isoDate(input.updatedAt, createdAt);
 		return {
 			...fields,
 			id,
@@ -80,19 +81,26 @@ export function parseJsonExport(raw: string, now = new Date()): Entry[] {
 			problemStatement: text(input.problemStatement),
 			toolCallId: text(input.toolCallId),
 			createdAt,
-			updatedAt: stamp,
+			updatedAt,
 		} satisfies Entry;
 	});
 }
 
-/** Add imported entries the library does not have yet; a pending, dismissed or deleted entry
- * with the same id is replaced by the saved import. Returns how many were added and skipped. */
-export function addImported(state: StoreState, entries: Entry[]): { added: number; skipped: number } {
+/** Merge imported entries into the library. A new entry is added; a pending, dismissed or
+ * deleted entry with the same id is replaced by the saved import; a saved entry is replaced
+ * only when the import was edited more recently. Returns how many were added, updated and skipped. */
+export function addImported(state: StoreState, entries: Entry[]): { added: number; updated: number; skipped: number } {
 	let added = 0;
+	let updated = 0;
 	for (const entry of entries) {
-		if (state.entries[entry.id]?.status === "saved") continue;
+		const existing = state.entries[entry.id];
+		if (existing?.status === "saved") {
+			if (!(Date.parse(entry.updatedAt) > Date.parse(existing.updatedAt))) continue;
+			updated++;
+		} else {
+			added++;
+		}
 		state.entries[entry.id] = entry;
-		added++;
 	}
-	return { added, skipped: entries.length - added };
+	return { added, updated, skipped: entries.length - added - updated };
 }
