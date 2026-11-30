@@ -1,0 +1,32 @@
+name: Set up Mistracker
+description: Check out LearnHarness next to this repository, generate the plugin SDK types and install dependencies.
+inputs:
+  learnharness-ref:
+    # Keep this at manifest.json's minAppVersion, so CI fails if the plugin uses a newer host API.
+    # package-lock.json pins the SDK's peer versions: run `npm install` after changing it.
+    description: LearnHarness tag to build the SDK types from.
+    default: v0.6.0
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+      with:
+        repository: amosblomqvist/learnharness
+        ref: ${{ inputs.learnharness-ref }}
+        path: learnharness
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: |
+          mistracker/package-lock.json
+          learnharness/package-lock.json
+    # Only the type declarations are needed, so skip install scripts (Electron downloads, native builds).
+    - shell: bash
+      working-directory: learnharness
+      run: npm ci --ignore-scripts --no-audit --no-fund
+    - shell: bash
+      working-directory: mistracker
+      run: |
+        npm run sdk
+        npm ci --no-audit --no-fund

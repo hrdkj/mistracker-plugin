@@ -1,0 +1,45 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: mistracker
+      - uses: ./mistracker/.github/actions/setup
+      - name: Check the tag matches manifest.json and package.json
+        working-directory: mistracker
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          manifest=$(node -p 'require("./manifest.json").version')
+          package=$(node -p 'require("./package.json").version')
+          if [ "$tag" != "$manifest" ] || [ "$tag" != "$package" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match manifest.json ($manifest) and package.json ($package)."
+            exit 1
+          fi
+      - name: Typecheck and test
+        working-directory: mistracker
+        run: npm run typecheck && npm test
+      - name: Package
+        working-directory: mistracker
+        run: npm run package
+      - name: Publish the GitHub release
+        working-directory: mistracker
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          zip="release/mistracker-${version}.zip"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$zip" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$zip" --title "Mistracker ${version}" --generate-notes
+          fi

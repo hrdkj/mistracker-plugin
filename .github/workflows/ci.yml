@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: mistracker
+      - uses: ./mistracker/.github/actions/setup
+      - name: Typecheck
+        working-directory: mistracker
+        run: npm run typecheck
+      - name: Test
+        working-directory: mistracker
+        run: npm test
+      - name: Build
+        working-directory: mistracker
+        run: npm run build
