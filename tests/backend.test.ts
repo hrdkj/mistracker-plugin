@@ -287,3 +287,26 @@ test("import refuses invalid files without changing anything", async () => {
 	await assert.rejects(async () => call("import-json", { text: JSON.stringify({ format: "mistracker-export", version: 1, entries: [good, bad] }) }), /Entry 2: cause/);
 	assert.equal((await call("list-entries")).entries.length, 0);
 });
+
+test("renaming a subject moves its entries, and renaming onto another subject merges them", async () => {
+	const { call, tool } = setup();
+	const ids: string[] = [];
+	for (const subject of ["ML", "ML", "Machine Learning"]) {
+		const id = (await tool().execute(subject, { ...fields, subject })).details.proposalId;
+		await call("save-proposal", { id });
+		ids.push(id);
+	}
+	const pending = (await tool().execute("p", { ...fields, subject: "ML" })).details.proposalId;
+	assert.deepEqual((await call("list-entries")).subjects, ["ML", "Machine Learning"]);
+
+	assert.deepEqual(await call("rename-subject", { from: "ML", to: "  Machine Learning " }), { renamed: 2, subject: "Machine Learning" });
+	const list = await call("list-entries");
+	assert.deepEqual(list.subjects, ["Machine Learning"]);
+	assert.equal(list.entries.length, 3);
+	assert.equal((await call("get-proposal", { id: pending })).entry.subject, "Machine Learning", "pending proposals follow the rename");
+
+	await assert.rejects(async () => call("rename-subject", { from: "ML", to: "X" }), /no longer exists/);
+	await assert.rejects(async () => call("rename-subject", { from: "Machine Learning", to: " " }), /Subject is required/);
+	await assert.rejects(async () => call("rename-subject", { from: "Machine Learning", to: "x".repeat(81) }), /at most 80/);
+	assert.deepEqual(await call("rename-subject", { from: "Machine Learning", to: "Machine Learning" }), { renamed: 0, subject: "Machine Learning" });
+});

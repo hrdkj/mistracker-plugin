@@ -1,6 +1,6 @@
 /** Library view: saved entries grouped by subject, with in-place Undo for deletions. */
 import type { PluginFrontendContext } from "learnharness-plugin-api";
-import { pickFields, type Entry } from "./contract.ts";
+import { FIELD_LIMITS, pickFields, type Entry } from "./contract.ts";
 import { createEntryForm, el } from "./form.ts";
 import { entryMatches, searchTerms } from "./search.ts";
 import { button, childScope, errorText, subscribeRefresh } from "./ui-common.ts";
@@ -65,6 +65,60 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 				});
 				button(ctx, actions, signal, { label: "Cancel", variant: "ghost", onClick: () => handle.dispose() });
 				form.focus();
+				return () => box.remove();
+			},
+		}, { signal: viewSignal });
+	};
+
+	/** Rename a subject; typing an existing subject's name merges the two groups. */
+	const openRenameSubject = (subject: string) => {
+		const handle = ctx.ui.openDialog({
+			title: `Rename ${subject}`,
+			content: (body, signal) => {
+				const box = el(doc, "div", "mt-root mt-dialog");
+				box.append(el(doc, "h2", "mt-dialog-title", "Rename subject"));
+				const others = (data?.subjects ?? []).filter(name => name !== subject);
+				const listId = `mt-rename-${Math.random().toString(36).slice(2)}`;
+				const datalist = el(doc, "datalist");
+				datalist.id = listId;
+				for (const name of others) {
+					const option = el(doc, "option");
+					option.value = name;
+					datalist.append(option);
+				}
+				const input = el(doc, "input", "mt-input");
+				input.value = subject;
+				input.maxLength = FIELD_LIMITS.subject;
+				input.setAttribute("list", listId);
+				const label = el(doc, "label", "mt-field");
+				label.append(el(doc, "span", "mt-field-label", "New name"), input);
+				const hint = el(doc, "p", "mt-muted mt-hint");
+				const updateHint = () => {
+					const target = input.value.trim();
+					hint.textContent = target !== subject && others.includes(target)
+						? `Merges every entry in ${subject} into ${target}.`
+						: others.length ? "Pick an existing subject to merge into it." : "";
+				};
+				input.addEventListener("input", updateHint, { signal });
+				updateHint();
+				const error = el(doc, "p", "mt-error");
+				const actions = el(doc, "div", "mt-actions");
+				box.append(label, datalist, hint, error, actions);
+				body.append(box);
+				const submit = async () => {
+					try {
+						await ctx.call("rename-subject", { from: subject, to: input.value });
+						const target = input.value.trim();
+						if (closedSubjects.delete(subject)) closedSubjects.add(target);
+						handle.dispose();
+						void load();
+					} catch (failure) { error.textContent = errorText(failure); }
+				};
+				input.addEventListener("keydown", event => { if (event.key === "Enter") void submit(); }, { signal });
+				button(ctx, actions, signal, { label: "Rename", onClick: submit });
+				button(ctx, actions, signal, { label: "Cancel", variant: "ghost", onClick: () => handle.dispose() });
+				input.focus();
+				input.select();
 				return () => box.remove();
 			},
 		}, { signal: viewSignal });
@@ -222,6 +276,11 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 			const summary = el(doc, "summary", "mt-group-summary");
 			const groupCount = el(doc, "span", "mt-group-count");
 			summary.append(el(doc, "span", "mt-group-name", subject), groupCount);
+			const summaryActions = el(doc, "span", "mt-group-actions");
+			// A click inside <summary> would also toggle the group.
+			summaryActions.addEventListener("click", event => event.preventDefault(), { signal });
+			summary.append(summaryActions);
+			if (data.subjects.includes(subject)) button(ctx, summaryActions, signal, { label: "Rename subject", icon: ICON_EDIT, iconOnly: true, size: "icon-sm", variant: "ghost", title: "Rename or merge subject", onClick: () => openRenameSubject(subject) });
 			const rows = bySubject.get(subject)!.map(entry => ({ entry, element: renderRow(entry, signal) }));
 			group.append(summary, renderTable(rows.map(row => row.element)));
 			content.append(group);

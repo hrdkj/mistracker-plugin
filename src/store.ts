@@ -100,6 +100,19 @@ export function savedSubjects(state: StoreState): string[] {
 	return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
 }
 
+/** Move every entry (any status, so Undo stays consistent) from one subject to another.
+ * Renaming to an existing subject merges the two. Returns the number of saved entries moved. */
+export function renameSubject(state: StoreState, from: string, to: string, now: string): number {
+	let moved = 0;
+	for (const entry of Object.values(state.entries)) {
+		if (entry.subject !== from) continue;
+		entry.subject = to;
+		entry.updatedAt = now;
+		if (entry.status === "saved") moved++;
+	}
+	return moved;
+}
+
 /** Remove unsaved entries (pending, dismissed or deleted) last changed more than the
  * retention window ago. Saved entries are never pruned. Returns the number removed. */
 export function pruneEntries(state: StoreState, now: number): number {
