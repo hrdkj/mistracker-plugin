@@ -54,7 +54,7 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 		};
 	};
 
-	const data = section("Data", "Export your saved mistakes as Markdown to read or give to an AI, or as JSON to back them up. Importing a JSON export adds the entries you don't have yet.");
+	const data = section("Data", "Export your saved mistakes as Markdown to read or give to an AI, or as JSON to back them up. Importing a JSON export adds the entries you don't have yet and updates ones it has newer edits for.");
 	const runData = runner(data);
 	const exportAs = (operation: string, type: string, label: string) => runData(async () => {
 		const file = await ctx.call<ExportFile>(operation, {});
@@ -73,9 +73,11 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 		picker.value = "";
 		if (!file) return;
 		void runData(async () => {
-			const result = await ctx.call<{ added: number; skipped: number }>("import-json", { text: await file.text() });
-			const added = `Imported ${result.added} ${result.added === 1 ? "entry" : "entries"}`;
-			return result.skipped ? `${added}; skipped ${result.skipped} you already had.` : `${added}.`;
+			const result = await ctx.call<{ added: number; updated: number; skipped: number }>("import-json", { text: await file.text() });
+			const parts = [`Imported ${result.added} new ${result.added === 1 ? "entry" : "entries"}`];
+			if (result.updated) parts.push(`updated ${result.updated} with newer edits`);
+			if (result.skipped) parts.push(`skipped ${result.skipped} you already had`);
+			return `${parts.join("; ")}.`;
 		});
 	}, { signal });
 	data.actions.append(picker);

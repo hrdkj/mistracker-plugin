@@ -268,13 +268,13 @@ test("exports saved entries and imports a JSON export, skipping entries already 
 	const json = await source.call("export-json");
 	const target = setup();
 	const first = await target.call("import-json", { text: json.content });
-	assert.deepEqual(first, { added: 2, skipped: 0 });
+	assert.deepEqual(first, { added: 2, updated: 0, skipped: 0 });
 	assert.deepEqual((await target.call("list-entries")).entries.map((e: { id: string }) => e.id).sort(), [a, b].sort());
 	assert.ok(target.emitted.length > 0);
-	assert.deepEqual(await target.call("import-json", { text: json.content }), { added: 0, skipped: 2 });
+	assert.deepEqual(await target.call("import-json", { text: json.content }), { added: 0, updated: 0, skipped: 2 });
 
 	await target.call("delete-entry", { id: a });
-	assert.deepEqual(await target.call("import-json", { text: json.content }), { added: 1, skipped: 1 }, "a deleted entry comes back from the backup");
+	assert.deepEqual(await target.call("import-json", { text: json.content }), { added: 1, updated: 0, skipped: 1 }, "a deleted entry comes back from the backup");
 	assert.equal((await target.call("list-entries")).entries.length, 2);
 });
 

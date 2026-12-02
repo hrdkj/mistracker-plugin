@@ -114,7 +114,7 @@ export function activate(ctx: PluginBackendContext): void {
 		if (typeof input.text !== "string") throw new Error("Choose a Mistracker JSON export to import.");
 		const entries = parseJsonExport(input.text);
 		const result = store.change(state => addImported(state, entries));
-		if (result.added > 0) notify();
+		if (result.added > 0 || result.updated > 0) notify();
 		return result;
 	});
 

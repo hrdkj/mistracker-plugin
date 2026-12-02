@@ -66,8 +66,8 @@ saved entry:
   problem, why and how to avoid. Read it before an exam or give it to an AI to quiz you.
 - **Export JSON:** an exact copy of every saved entry, for backups.
 
-**Import JSON** reads a JSON export back in. Entries already in your library are skipped; the rest
-are added to your library.
+**Import JSON** reads a JSON export back in. New entries are added. An entry you already have is
+replaced only if the export's copy was edited more recently; otherwise it is skipped.
 
 ## Install
 
