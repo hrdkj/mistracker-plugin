@@ -98,6 +98,11 @@ npm run install-dev    # copies dist/ into ../learnharness/data/plugins/mistrack
 npm run package        # writes release/mistracker-<version>.zip
 ```
 
+CI runs the same typecheck, tests and build on every pull request, generating the SDK from
+LearnHarness at the tag in `.github/actions/setup/action.yml` (kept at `minAppVersion`). Pushing
+a `vX.Y.Z` tag that matches `manifest.json` and `package.json` builds the zip and publishes the
+GitHub release.
+
 `install-dev` respects `LH_DATA_DIR` if you use a different learning-data profile.
 Restart the app after installing changed code; LearnHarness has no plugin hot reload.
 
