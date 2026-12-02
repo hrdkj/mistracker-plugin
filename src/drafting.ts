@@ -25,7 +25,9 @@ export const DRAFT_INSTRUCTIONS = [
 	"## When to write an entry",
 	WHEN_RULES,
 	"",
-	"Use only what the transcript shows; never invent a step the learner did not take. Pick the cause from the allowed causes given with the problem. Reuse an existing subject name when one fits; otherwise choose a broad course-level subject such as \"Statistics\" or \"Machine Learning\", not a narrow topic.",
+	"Use only what the transcript shows; never invent a step the learner did not take. Pick the cause from the allowed causes given with the problem.",
+	"",
+	"Subject: the broad course the problem belongs to, such as \"Statistics\", \"Linear Algebra\" or \"Machine Learning\", not a narrow topic. Reuse an existing subject name only when the problem belongs to that course; a neighbouring course that merely uses the idea does not count, so start a new subject instead. Problems from one session usually share a subject: prefer the subjects already used for that session.",
 	"",
 	WRITING_RULES,
 	"",
@@ -95,16 +97,20 @@ function withStyle(parts: string[], customStyle: string): string {
 	return parts.join("\n");
 }
 
-export function draftPrompt(problem: ProblemContext & { causes: readonly Cause[] }, subjects: readonly string[], customStyle: string): string {
+/** `sessionSubjects` are the subjects of other entries from the same session. */
+export function draftPrompt(problem: ProblemContext & { causes: readonly Cause[] }, subjects: readonly string[], sessionSubjects: readonly string[], customStyle: string): string {
 	const parts = [
 		`## Problem from the session "${problem.sessionTitle || "Untitled"}"`,
 		`Outcome: ${problem.outcome || "unknown"}. Miss class given by the tutor: ${problem.missClass ?? "none"}.`,
 		`Allowed causes: ${quoted(problem.causes)}.`,
-		subjects.length ? `Existing subjects (reuse one when it fits): ${quoted(subjects.slice(0, 40))}.` : "There are no subjects yet.",
+		subjects.length ? `Existing subjects (reuse one only if this problem belongs to that course): ${quoted(subjects.slice(0, 40))}.` : "There are no subjects yet.",
+	];
+	if (sessionSubjects.length) parts.push(`Subjects already used for this session: ${quoted(sessionSubjects)}.`);
+	parts.push(
 		"",
 		"## Transcript",
 		problem.transcript,
-	];
+	);
 	return withStyle(parts, customStyle);
 }
 
