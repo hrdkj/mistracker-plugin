@@ -1,13 +1,24 @@
 /** Plugin-owned JSON store under ctx.dataDirectory (pattern from Flashcards' store.cjs). */
 import fs from "node:fs";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
-import { UNDO_RETENTION_MS, type Cause, type Entry } from "./contract.ts";
+import { createHash, randomUUID } from "node:crypto";
+import { UNDO_RETENTION_MS, WRITING_FORMAT, type Cause, type Entry, type Settings } from "./contract.ts";
+
+/** What an import decided for one concluded problem, so it is not drafted (or paid for) twice. */
+export interface ImportRecord {
+	at: string;
+	/** The drafted entry's id, or absent when the drafter found nothing worth an entry. */
+	entryId?: string;
+}
 
 export interface StoreState {
 	version: 2;
 	revision: number;
 	entries: Record<string, Entry>;
+	/** Added in 0.4.0; filled in on load for older files. */
+	settings: Settings;
+	/** Problems already handled by an import, keyed by backfill.problemKey. Added in 0.4.0. */
+	imports: Record<string, ImportRecord>;
 }
 
 export interface Store {
@@ -43,7 +54,7 @@ function migrateV1(file: string, v1: { revision: number; entries: Record<string,
 	}
 	const backup = path.join(path.dirname(file), V1_BACKUP_FILE);
 	if (!fs.existsSync(backup)) fs.copyFileSync(file, backup, fs.constants.COPYFILE_EXCL);
-	const state: StoreState = { version: 2, revision: v1.revision + 1, entries };
+	const state = { version: 2, revision: v1.revision + 1, entries } as StoreState;
 	atomicWrite(file, JSON.stringify(state));
 	return state;
 }
@@ -72,11 +83,15 @@ export function openStore(directory: string): Store {
 		state = JSON.parse(fs.readFileSync(file, "utf8"));
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error(`Could not read Mistracker data: ${(error as Error).message}`);
-		state = { version: 2, revision: 0, entries: {} };
+		state = { version: 2, revision: 0, entries: {} } as StoreState;
 	}
 	if (!isStateShape(state)) throw new Error(INVALID);
 	if ((state.version as number) === 1) state = migrateV1(file, state as never);
 	if (state.version !== 2) throw new Error(INVALID);
+	// Fields added in 0.4.0 are optional on disk, so 0.3.0 can still read the file after a downgrade.
+	state.settings ??= { customStyle: "" };
+	state.settings.customStyle ??= "";
+	state.imports ??= {};
 	return {
 		get: () => state,
 		change(update) {
@@ -114,15 +129,40 @@ export function renameSubject(state: StoreState, from: string, to: string, now: 
 }
 
 /** Remove unsaved entries (pending, dismissed or deleted) last changed more than the
- * retention window ago. Saved entries are never pruned. Returns the number removed. */
+ * retention window ago. Saved entries, and imported drafts still waiting for review, are
+ * never pruned. Returns the number removed. */
 export function pruneEntries(state: StoreState, now: number): number {
 	let removed = 0;
 	for (const [id, entry] of Object.entries(state.entries)) {
-		if (entry.status === "saved") continue;
+		if (entry.status === "saved" || (entry.status === "pending" && entry.origin === "import")) continue;
 		const changed = Date.parse(entry.updatedAt);
 		if (Number.isNaN(changed) || now - changed <= UNDO_RETENTION_MS) continue;
 		delete state.entries[id];
 		removed++;
 	}
 	return removed;
+}
+
+/** Entries without a style were written before 0.4.0: writing format 1, default style. */
+export const LEGACY_STYLE = "1:default";
+
+/** Identifies the writing rules an entry was written under: the built-in format version and
+ * the learner's custom style. Entries whose style differs from the current one can be rewritten. */
+export function styleKey(customStyle: string, format = WRITING_FORMAT): string {
+	const custom = customStyle.trim();
+	return `${format}:${custom ? createHash("sha256").update(custom).digest("hex").slice(0, 12) : "default"}`;
+}
+
+export const entryStyle = (entry: Entry) => entry.style ?? LEGACY_STYLE;
+
+/** Entries waiting for review in the library: imported drafts and suggested rewrites, newest first. */
+export function reviewEntries(state: StoreState): Entry[] {
+	return Object.values(state.entries)
+		.filter(entry => (entry.status === "pending" && entry.origin === "import") || (entry.status === "saved" && entry.rewrite))
+		.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+/** Saved entries written in another style than `style`, with no rewrite already waiting. */
+export function outdatedEntries(state: StoreState, style: string): Entry[] {
+	return Object.values(state.entries).filter(entry => entry.status === "saved" && !entry.rewrite && entryStyle(entry) !== style);
 }

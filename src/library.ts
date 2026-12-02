@@ -1,9 +1,11 @@
 /** Library view: saved entries grouped by subject, with in-place Undo for deletions. */
 import type { PluginFrontendContext } from "learnharness-plugin-api";
-import { FIELD_LIMITS, pickFields, type Entry } from "./contract.ts";
+import { FIELD_LIMITS, pickFields, type Entry, type JobStatus } from "./contract.ts";
 import { createEntryForm, el } from "./form.ts";
+import { mountJobLine } from "./job.ts";
+import { outdatedText, renderReview } from "./review.ts";
 import { entryMatches, searchTerms } from "./search.ts";
-import { button, childScope, errorText, subscribeRefresh } from "./ui-common.ts";
+import { button, childScope, errorText, plural, subscribeRefresh } from "./ui-common.ts";
 
 const svg = (paths: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
 const ICON_OPEN = svg('<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>');
@@ -13,7 +15,7 @@ const ICON_DELETE = svg('<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6
 /** Matches the max-height of `.mt-clamp.mt-clamped` in styles.css (about 6 lines). */
 const PROBLEM_CLAMP_PX = 150;
 
-interface LibraryData { entries: Entry[]; subjects: string[] }
+interface LibraryData { entries: Entry[]; subjects: string[]; review: Entry[]; outdated: number; job: JobStatus | null }
 
 /** What render() put on screen, so the search filter can show and hide it without re-rendering. */
 interface RenderedLibrary {
@@ -31,9 +33,24 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 	search.placeholder = "Search mistakes";
 	search.setAttribute("aria-label", "Search mistakes");
 	heading.append(el(doc, "h1", "mt-library-title", "Mistakes"), count, search);
+	const jobArea = el(doc, "div", "mt-job-area");
+	const reviewArea = el(doc, "div");
 	const content = el(doc, "div");
-	root.append(heading, content);
+	root.append(heading, jobArea, reviewArea, content);
 	container.append(root);
+	/** Imported drafts dismissed while this view is open, shown with Undo. */
+	const dismissedDrafts = new Map<string, Entry>();
+	let jobRunning = false;
+	const jobLine = mountJobLine(ctx, jobArea, viewSignal, {
+		kinds: ["import", "rewrite"],
+		showLast: false,
+		onJob: job => {
+			const running = !!job?.running;
+			if (running === jobRunning) return;
+			jobRunning = running;
+			render();
+		},
+	});
 	const closedSubjects = new Set<string>();
 	let rendered: RenderedLibrary | undefined;
 	let data: LibraryData | undefined;
@@ -255,7 +272,10 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		}
 		const shown = [...data.entries, ...recentlyDeleted.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 		if (!shown.length) {
-			content.append(el(doc, "p", "mt-muted mt-empty", "No mistakes saved yet. When the practice agent spots a meaningful gap in your thinking, it will propose an entry at the end of the problem for you to save."));
+			content.append(el(doc, "p", "mt-muted mt-empty", "No mistakes saved yet. When the practice agent spots a meaningful gap in your thinking, it will propose an entry at the end of the problem for you to save. You can also draft entries from your past practice sessions."));
+			const actions = el(doc, "div", "mt-actions");
+			content.append(actions);
+			button(ctx, actions, signal, { label: "Import from practice sessions", variant: "outline", onClick: () => ctx.app.openSettings() });
 			return undefined;
 		}
 		const bySubject = new Map<string, Entry[]>();
@@ -327,10 +347,37 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		applyFilter();
 	}, { signal: viewSignal });
 
+	/** Imported drafts and rewrites waiting for review, and the offer to rewrite outdated entries. */
+	const renderReviewArea = (signal: AbortSignal) => {
+		reviewArea.replaceChildren();
+		if (!data) return;
+		if (data.outdated > 0 && !jobRunning) {
+			const notice = el(doc, "div", "mt-card mt-notice");
+			notice.append(el(doc, "p", "mt-notice-text", outdatedText(data.outdated)));
+			const error = el(doc, "p", "mt-error");
+			const actions = el(doc, "div", "mt-actions");
+			notice.append(error, actions);
+			button(ctx, actions, signal, {
+				label: `Suggest ${plural(data.outdated, "rewrite", "rewrites")}`,
+				variant: "outline",
+				onClick: async () => {
+					try {
+						await ctx.call("start-rewrite", {});
+						await jobLine.load(true);
+					} catch (failure) { error.textContent = errorText(failure); }
+				},
+			});
+			reviewArea.append(notice);
+		}
+		const review = renderReview(ctx, doc, signal, { review: data.review, subjects: data.subjects, dismissed: dismissedDrafts, viewSignal, reload: () => void load() });
+		if (review) reviewArea.append(review);
+	};
+
 	const render = () => {
 		scope.abort();
 		scope = childScope(viewSignal);
 		content.replaceChildren();
+		renderReviewArea(scope.signal);
 		rendered = renderContent(scope.signal);
 		applyFilter();
 	};
@@ -342,6 +389,7 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 			data = next;
 			// Drop Undo rows for entries restored elsewhere (e.g. from their session card).
 			for (const entry of next.entries) recentlyDeleted.delete(entry.id);
+			for (const entry of [...next.entries, ...next.review]) dismissedDrafts.delete(entry.id);
 			message = "";
 		} catch (error) {
 			if (viewSignal.aborted) return;

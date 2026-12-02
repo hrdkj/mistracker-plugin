@@ -7,50 +7,7 @@ import type { PluginBackendContext } from "learnharness-plugin-api";
 import { activate } from "../src/backend.ts";
 import { STORE_FILE, V1_BACKUP_FILE } from "../src/store.ts";
 import { latestProblemStatement } from "../src/session.ts";
-
-const fields = {
-	subject: "Statistics",
-	concept: "Conditional probability direction",
-	cause: "Mix-up",
-	whyHappened: "Treated P(A|B) as P(B|A).",
-	howToAvoid: "Write the conditioning event explicitly before computing.",
-};
-
-const practiceSession = {
-	id: "chat1",
-	title: "Bayes practice",
-	kind: "practice",
-	messages: [
-		{ role: "assistant", content: [{ type: "toolCall", id: "p1", name: "problem", arguments: { statement: "Old problem", mode: "recall", modelSolution: "x" } }] },
-		{ role: "toolResult", toolCallId: "p1", toolName: "problem", isError: false, content: [] },
-		{ role: "assistant", content: [{ type: "toolCall", id: "p2", name: "problem", arguments: { statement: "Compute P(disease | positive).", mode: "composition", modelSolution: "y" } }] },
-		{ role: "toolResult", toolCallId: "p2", toolName: "problem", isError: false, content: [] },
-		{ role: "assistant", content: [{ type: "toolCall", id: "p3", name: "problem", arguments: { statement: "Errored pose" } }] },
-		{ role: "toolResult", toolCallId: "p3", toolName: "problem", isError: true, content: [] },
-	],
-};
-
-function setup(dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "mistracker-test-"))) {
-	const handlers = new Map<string, (input: unknown) => unknown>();
-	const emitted: string[] = [];
-	const registrations: { instructions: unknown[]; tools: { agents: string[]; create: (c: unknown) => any[] }[] } = { instructions: [], tools: [] };
-	const controller = new AbortController();
-	const ctx = {
-		manifest: { id: "mistracker", version: "0.3.0" },
-		directory: path.join(dataDirectory, "..", "dist"),
-		dataDirectory,
-		signal: controller.signal,
-		learning: { getSession: (id: string) => (id === "chat1" ? practiceSession : null) },
-		registerInstructions: (c: unknown) => { registrations.instructions.push(c); return () => {}; },
-		registerTools: (c: any) => { registrations.tools.push(c); return () => {}; },
-		handle: (name: string, fn: (input: unknown) => unknown) => { handlers.set(name, fn); return () => {}; },
-		events: { on: () => () => {}, emit: (topic: string) => { emitted.push(topic); } },
-	} as unknown as PluginBackendContext;
-	activate(ctx);
-	const call = async (name: string, input: unknown = {}) => handlers.get(name)!(input) as any;
-	const tool = (chatId = "chat1") => registrations.tools[0]!.create({ chatId, agent: "practice" })[0];
-	return { dataDirectory, call, tool, emitted, registrations };
-}
+import { fields, setup } from "./helpers.ts";
 
 test("registers practice-only instructions and tool", () => {
 	const { registrations, tool } = setup();
@@ -134,7 +91,7 @@ test("startup prunes pending, dismissed and deleted entries older than 7 days", 
 		freshPending: entry("freshPending", "pending", ago(6)),
 	};
 	fs.writeFileSync(file, JSON.stringify({ version: 2, revision: 5, entries }));
-	const ctx = { dataDirectory, signal: new AbortController().signal, registerInstructions: () => {}, registerTools: () => {}, handle: () => {}, events: { emit: () => {} } } as unknown as PluginBackendContext;
+	const ctx = { dataDirectory, signal: new AbortController().signal, cleanup: () => {}, workers: { register: () => () => {} }, registerInstructions: () => {}, registerTools: () => {}, handle: () => {}, events: { emit: () => {} } } as unknown as PluginBackendContext;
 	activate(ctx);
 	const stored = JSON.parse(fs.readFileSync(file, "utf8"));
 	assert.deepEqual(Object.keys(stored.entries).sort(), ["freshDeleted", "freshDismissed", "freshPending", "oldSaved"]);
@@ -240,6 +197,10 @@ test("instructions ask for short human notes with LaTeX and code formatting", ()
 	assert.match(text, /exact step I took and the wrong assumption/);
 	assert.match(text, /no bullets/);
 	assert.match(text, /cause Better method/);
+	assert.match(text, /one idea in each sentence/);
+	assert.match(text, /at most 25 words each/);
+	assert.match(text, /at most 20 words each/);
+	assert.match(text, /write the action to take as a command/);
 	assert.doesNotMatch(text, /encode line breaks/, "escaped line breaks made the agent write a literal \\n");
 });
 
