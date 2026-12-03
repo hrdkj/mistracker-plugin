@@ -29,18 +29,26 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 	const root = el(doc, "div", "mt-root mt-settings");
 	container.append(root);
 
-	const section = (title: string, description: string) => {
+	/** A settings row shaped like the host's: prose label with a small muted hint. With
+	 * `inline`, the controls sit to the right of the label; otherwise they go below it. */
+	const section = (title: string, description: string, inline = false) => {
 		const box = el(doc, "section", "mt-settings-section");
-		box.append(el(doc, "h3", "mt-settings-title", title), el(doc, "p", "mt-muted mt-settings-text", description));
-		const actions = el(doc, "div", "mt-actions");
+		const head = el(doc, "div", "mt-settings-head");
+		const label = el(doc, "div", "mt-settings-label");
+		label.append(el(doc, "h3", "mt-settings-title", title), el(doc, "p", "mt-settings-hint", description));
+		head.append(label);
+		const actions = el(doc, "div", "mt-actions mt-settings-actions");
 		const status = el(doc, "p", "mt-settings-status");
 		status.setAttribute("role", "status");
 		const error = el(doc, "p", "mt-error");
 		error.setAttribute("role", "alert");
-		box.append(actions, status, error);
+		if (inline) head.append(actions);
+		box.append(head, ...(inline ? [] : [actions]), status, error);
 		root.append(box);
 		return { box, actions, status, error };
 	};
+	/** Settings controls use the host's compact size. */
+	const control = (container: HTMLElement, props: Parameters<typeof button>[3]) => button(ctx, container, signal, { size: "xs", ...props });
 	/** Run one action at a time per section, showing its result or error. */
 	const runner = (parts: { status: HTMLElement; error: HTMLElement }) => {
 		let busy = false;
@@ -59,10 +67,10 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 		};
 	};
 
-	const writing = section("Writing style", "Describe how you want your entries written: tone, length, language, or anything to always include. It applies to the practice agent's new proposals, to imports and to rewrites. Leave it empty to use the default rules.");
+	const writing = section("Writing style", "How entries are written: tone, length, language, or anything to always include. Applies to new proposals, imports and rewrites. Leave empty for the default rules.");
 	const runWriting = runner(writing);
 	const styleInput = el(doc, "textarea", "mt-input mt-textarea mt-style-input");
-	styleInput.rows = 6;
+	styleInput.rows = 4;
 	styleInput.maxLength = CUSTOM_STYLE_LIMIT;
 	styleInput.placeholder = "For example: Write in Spanish. Keep each note under 25 words. In How to avoid, give a quick check I can do on paper.";
 	styleInput.setAttribute("aria-label", "Writing style");
@@ -78,13 +86,13 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 		const outdated = result.outdated ? ` ${plural(result.outdated, "saved entry was", "saved entries were")} written in another style; you can rewrite them from the Mistracker library.` : "";
 		return base + outdated;
 	});
-	button(ctx, writing.actions, signal, { label: "Save style", onClick: () => saveStyle(styleInput.value) });
-	button(ctx, writing.actions, signal, { label: "Reset to default", variant: "ghost", onClick: () => saveStyle("") });
+	control(writing.actions, { label: "Save style", onClick: () => saveStyle(styleInput.value) });
+	control(writing.actions, { label: "Reset to default", variant: "ghost", onClick: () => saveStyle("") });
 
-	const model = section("Drafting model", "Imports and rewrites use this model, one request per entry. Requests can cost money on paid connections.");
+	const model = section("Drafting model", "Imports and rewrites use this model, one request per entry. Requests can cost money on paid connections.", true);
 	const runModel = runner(model);
 	const pickerSlot = el(doc, "div", "mt-model-picker");
-	model.actions.before(pickerSlot);
+	model.actions.append(pickerSlot);
 	const describeModel = (view: Pick<SettingsView, "model" | "modelError">, chosen: boolean) => {
 		if (!view.model) throw new Error(view.modelError ?? "No model is available.");
 		return chosen ? `Using ${view.model}.` : `Using ${view.model}, the LearnHarness default.`;
@@ -96,13 +104,13 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 		return describeModel(view, !!view.settings.model);
 	});
 	let modelPicker: ReturnType<PluginFrontendContext["ui"]["mountModelPicker"]> | undefined;
-	button(ctx, model.actions, signal, { label: "Use the default model", variant: "ghost", onClick: () => saveModel(null) });
+	control(model.actions, { label: "Use default", variant: "ghost", title: "Use the LearnHarness default model", onClick: () => saveModel(null) });
 
-	const importing = section("Import from practice sessions", "Find finished practice problems where you had a real miss but got no mistake entry, such as sessions from before you installed Mistracker, and draft one entry for each. Drafts wait for your review at the top of the Mistracker library; nothing is saved without you.");
+	const importing = section("Import from practice sessions", "Find finished practice problems where you had a real miss but got no mistake entry, such as sessions from before you installed Mistracker, and draft one entry for each. Drafts wait for your review at the top of the Mistracker library; nothing is saved without you.", true);
 	const runImport = runner(importing);
 	const confirm = el(doc, "div", "mt-actions");
 	confirm.hidden = true;
-	importing.actions.after(confirm);
+	importing.status.before(confirm);
 	let confirmScope = childScope(signal);
 	const job = mountJobLine(ctx, importing.box, signal, {
 		kinds: ["import"],
@@ -111,7 +119,7 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 			if (current?.running) confirm.hidden = true;
 		},
 	});
-	button(ctx, importing.actions, signal, {
+	control(importing.actions, {
 		label: "Find problems",
 		variant: "outline",
 		onClick: () => runImport(async () => {
@@ -126,6 +134,7 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 			if (!scan.model) throw new Error(`${found} ${scan.modelError ?? "No model is available."}`);
 			confirm.hidden = false;
 			button(ctx, confirm, confirmScope.signal, {
+				size: "xs",
 				label: `Draft ${plural(scan.problems, "entry", "entries")}`,
 				onClick: () => runImport(async () => {
 					await ctx.call<{ job: JobStatus }>("start-import", {});
@@ -137,7 +146,7 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 			return `${found} Drafting uses ${scan.model}, one request per problem.`;
 		}),
 	});
-	button(ctx, importing.actions, signal, { label: "Open library", variant: "link", onClick: () => ctx.app.openView("library") });
+	control(importing.actions, { label: "Open library", variant: "link", onClick: () => ctx.app.openView("library") });
 
 	void (async () => {
 		try {
@@ -154,7 +163,7 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 		}
 	})();
 
-	const data = section("Data", "Export your saved mistakes as Markdown to read or give to an AI, or as JSON to back them up. Importing a JSON export adds the entries you don't have yet and updates ones it has newer edits for.");
+	const data = section("Data", "Export your saved mistakes as Markdown to read or give to an AI, or as JSON to back them up. Importing a JSON export adds the entries you don't have yet and updates ones it has newer edits for.", true);
 	const runData = runner(data);
 	const exportAs = (operation: string, type: string, label: string) => runData(async () => {
 		const file = await ctx.call<ExportFile>(operation, {});
@@ -162,8 +171,8 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 		download(doc, file, type);
 		return `${label} saved as ${file.filename}.`;
 	});
-	button(ctx, data.actions, signal, { label: "Export Markdown", variant: "outline", onClick: () => exportAs("export-markdown", "text/markdown", "Markdown export") });
-	button(ctx, data.actions, signal, { label: "Export JSON", variant: "outline", onClick: () => exportAs("export-json", "application/json", "JSON export") });
+	control(data.actions, { label: "Export Markdown", variant: "outline", onClick: () => exportAs("export-markdown", "text/markdown", "Markdown export") });
+	control(data.actions, { label: "Export JSON", variant: "outline", onClick: () => exportAs("export-json", "application/json", "JSON export") });
 	const picker = el(doc, "input");
 	picker.type = "file";
 	picker.accept = ".json,application/json";
@@ -181,18 +190,18 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 		});
 	}, { signal });
 	data.actions.append(picker);
-	button(ctx, data.actions, signal, { label: "Import JSON", variant: "outline", onClick: () => picker.click() });
+	control(data.actions, { label: "Import JSON", variant: "outline", onClick: () => picker.click() });
 
-	const updates = section("Updates", `Installed version: ${ctx.manifest.version}. Checking contacts GitHub; nothing is downloaded until you choose to update.`);
+	const updates = section("Updates", `Installed version: ${ctx.manifest.version}. Checking contacts GitHub; nothing is downloaded until you choose to update.`, true);
 	const runUpdate = runner(updates);
 	const install = el(doc, "div", "mt-actions");
 	install.hidden = true;
-	updates.actions.after(install);
+	updates.status.before(install);
 	const showInstalled = (version: string) => {
 		install.hidden = true;
 		return `Mistracker ${version} is installed. Restart LearnHarness to finish updating.`;
 	};
-	button(ctx, updates.actions, signal, {
+	control(updates.actions, {
 		label: "Check for updates",
 		variant: "outline",
 		onClick: () => runUpdate(async () => {
@@ -202,7 +211,7 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 			return result.newer ? `Mistracker ${result.latest} is available.` : `You have the latest version (${result.current}).`;
 		}),
 	});
-	button(ctx, install, signal, {
+	control(install, {
 		label: "Update",
 		onClick: () => runUpdate(async () => {
 			updates.status.textContent = "Downloading and installing…";

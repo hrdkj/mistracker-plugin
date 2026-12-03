@@ -94,21 +94,36 @@
   .mt-root .mt-icon-actions { justify-content: flex-start; }
 }
 
-/* Settings */
-.mt-root.mt-settings { display: flex; flex-direction: column; gap: 20px; }
-.mt-root .mt-settings-title { margin: 0; font-size: 14px; font-weight: 600; }
-.mt-root .mt-settings-text { margin: 2px 0 0; }
-.mt-root .mt-settings-status { margin: 6px 0 0; }
+/* Settings: mirrors the host's settings rows (prose label, small muted hint, xs controls,
+   compact mono inputs) so the page reads like the app's own sections. */
+.mt-root.mt-settings { display: flex; flex-direction: column; font-size: 12px; }
+.mt-root .mt-settings-section { margin-top: 16px; padding-top: 16px; border-top: 1px solid color-mix(in oklab, var(--border, #8885) 60%, transparent); }
+.mt-root .mt-settings-section:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.mt-root .mt-settings-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.mt-root .mt-settings-label { min-width: 0; }
+.mt-root .mt-settings-title { margin: 0; font-family: var(--font-prose, inherit); font-size: var(--lh-prose-size, 16px); font-weight: 400; line-height: 1.5; }
+.mt-root .mt-settings-hint { margin: 0; font-size: 12px; line-height: 1.6; color: color-mix(in oklab, var(--muted-foreground, #888) 70%, transparent); }
+.mt-root .mt-settings .mt-actions { gap: 6px; }
+.mt-root .mt-settings-head .mt-settings-actions { margin-top: 0; flex-shrink: 0; justify-content: flex-end; }
+.mt-root .mt-settings-status { margin: 6px 0 0; color: var(--muted-foreground, #8889); }
 .mt-root .mt-settings-status:empty { display: none; }
+.mt-root.mt-settings .mt-error { font-size: 12px; }
 .mt-root [hidden] { display: none !important; }
 
 /* Settings: writing style and model */
-.mt-root .mt-style-input { margin-top: 10px; min-height: 120px; }
+.mt-root .mt-style-input { margin-top: 10px; min-height: 84px; border-radius: 4px; padding: 6px 8px; font-family: var(--font-ui, inherit); font-size: 12px; }
+.mt-root .mt-style-input::placeholder { color: color-mix(in oklab, var(--muted-foreground, #888) 60%, transparent); }
 .mt-root .mt-rules { margin-top: 8px; }
-.mt-root .mt-rules-summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--muted-foreground, #8889); }
-.mt-root .mt-rules-text { margin: 6px 0 0; padding: 8px 10px; max-height: 320px; overflow: auto; border: 1px solid var(--border, #8885); border-radius: 6px; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
-.mt-root .mt-model-picker { margin-top: 10px; max-width: 420px; }
+.mt-root .mt-rules-summary { cursor: pointer; font-size: 12px; color: var(--muted-foreground, #8889); }
+.mt-root .mt-rules-summary:hover { color: var(--foreground, inherit); }
+.mt-root .mt-rules-text { margin: 6px 0 0; padding: 8px 10px; max-height: 320px; overflow: auto; border: 1px solid var(--border, #8885); border-radius: 4px; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mt-root .mt-model-picker { display: inline-flex; }
 .mt-root .mt-job { margin-top: 6px; }
+
+@media (max-width: 640px) {
+  .mt-root .mt-settings-head { flex-wrap: wrap; }
+  .mt-root .mt-settings-head .mt-settings-actions { justify-content: flex-start; }
+}
 
 /* Library: job progress, rewrite offer and review queue */
 .mt-root .mt-job-area .mt-job { margin: 0 0 12px; }
