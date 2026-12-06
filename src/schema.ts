@@ -1,7 +1,7 @@
 /** JSON schemas the model fills in: the propose_mistake tool's parameters and the drafting
  * workers' results. Each is a plain JSON schema, which is what the host checks and sends to
  * the model, typed with TypeBox's types so the tool's params are typed too. */
-import type { TNull, TObject, TProperties, TSchema, TString, TUnion, TUnsafe } from "typebox";
+import type { TInteger, TNull, TObject, TOptional, TProperties, TSchema, TString, TUnion, TUnsafe } from "typebox";
 import { CAUSE_MEANINGS, CAUSES, type Cause, FIELD_LIMITS } from "./contract.ts";
 
 /* Builders shaped like TypeBox's. TypeBox's own would bundle about 18 KB of runtime into
@@ -30,3 +30,35 @@ export const ENTRY_PARAMETERS = object({
 export const DRAFT_RESULT_SCHEMA = object({ entry: orNull(ENTRY_PARAMETERS) });
 
 export const REWRITE_RESULT_SCHEMA = object({ concept, whyHappened, howToAvoid });
+
+/** Bounds of the read-only list_mistakes tool, so one call stays small in the agent's context. */
+export const LIST_DEFAULTS = {
+	limit: 8,
+	minLimit: 1,
+	maxLimit: 15,
+	maxChars: 2500,
+	subjectChars: 80,
+	conceptChars: 120,
+	noteChars: 220,
+} as const;
+
+/** The list_mistakes tool's parameters; every one is optional. */
+export const LIST_PARAMETERS = typed<TObject<{ subject: TOptional<TString>; query: TOptional<TString>; limit: TOptional<TInteger> }>>({
+	type: "object",
+	properties: {
+		subject: { type: "string", maxLength: FIELD_LIMITS.subject, description: "Optional subject filter (case-insensitive substring match)." },
+		query: {
+			type: "string",
+			maxLength: 200,
+			description:
+				"Optional keyword filter; every word must match somewhere in the entry's text (subject, concept, whyHappened, howToAvoid, problemStatement or sessionTitle).",
+		},
+		limit: {
+			type: "integer",
+			minimum: LIST_DEFAULTS.minLimit,
+			maximum: LIST_DEFAULTS.maxLimit,
+			description: `Maximum entries to return (default ${LIST_DEFAULTS.limit}, range ${LIST_DEFAULTS.minLimit}-${LIST_DEFAULTS.maxLimit}).`,
+		},
+	},
+	additionalProperties: false,
+});
