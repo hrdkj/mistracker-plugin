@@ -36,7 +36,9 @@ Each entry has:
 - Subject and concept (the concept renders Markdown and LaTeX)
 - Cause: Misconception, Mix-up, Never learned, Forgot, Didn't apply, Wrong steps or
   Better method. The practice agent picks it to match the miss class it gave when
-  concluding
+  concluding. Its chip is colored by the kind of fix: rose for a wrong idea
+  (Misconception, Mix-up), amber for recall (Never learned, Forgot, Didn't apply), blue
+  for Wrong steps and green for Better method
 - Why it happened: the exact step you took and the wrong assumption behind it, in one or
   two first-person sentences
 - How to avoid it: the cue in a problem that should trigger the fix and what to do when

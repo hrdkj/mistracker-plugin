@@ -12,6 +12,19 @@
 .mt-root .mt-meta { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
 .mt-root .mt-chip { display: inline-flex; align-items: center; border: 1px solid var(--border, #8885); border-radius: 999px; padding: 0 8px; font-size: 12px; line-height: 20px; white-space: nowrap; }
 .mt-root .mt-chip-muted { color: var(--muted-foreground, #8889); }
+/* Cause chips are tinted by the kind of fix (contract.ts CAUSE_GROUPS). The text mixes the hue
+   with the theme's foreground, so it is lighter on dark themes and darker on light ones. */
+.mt-root .mt-cause[data-cause-group] {
+	color: color-mix(in oklab, var(--mt-cause-hue) 60%, var(--foreground, currentColor));
+	background: color-mix(in oklab, var(--mt-cause-hue) 13%, transparent);
+	border-color: color-mix(in oklab, var(--mt-cause-hue) 38%, transparent);
+}
+/* Light themes' foregrounds are too soft to darken the hue enough for 12px text (4.5:1). */
+.light .mt-root .mt-cause[data-cause-group] { color: color-mix(in oklab, var(--mt-cause-hue) 65%, black); }
+.mt-root .mt-cause[data-cause-group="idea"] { --mt-cause-hue: #fb7185; }
+.mt-root .mt-cause[data-cause-group="recall"] { --mt-cause-hue: var(--lh-warning, #f59e0b); }
+.mt-root .mt-cause[data-cause-group="steps"] { --mt-cause-hue: #60a5fa; }
+.mt-root .mt-cause[data-cause-group="method"] { --mt-cause-hue: var(--lh-success, #22c55e); }
 .mt-root .mt-section { margin-top: 8px; }
 .mt-root .mt-field-label { display: block; font-size: 12px; font-weight: 600; color: var(--muted-foreground, #8889); }
 

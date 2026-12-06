@@ -29,6 +29,27 @@ export const MISS_CLASS_CAUSES: Record<string, readonly Cause[]> = {
 	cue: ["Never learned", "Forgot", "Didn't apply"],
 };
 
+/** Kind of fix each cause calls for, following the conclude miss classes; colors the cause chip. */
+export type CauseGroup = "idea" | "recall" | "steps" | "method";
+
+export const CAUSE_GROUPS: Record<Cause, CauseGroup> = {
+	"Misconception": "idea",
+	"Mix-up": "idea",
+	"Never learned": "recall",
+	"Forgot": "recall",
+	"Didn't apply": "recall",
+	"Wrong steps": "steps",
+	"Better method": "method",
+};
+
+/** What each group means, as the learner reads it (the chip's tooltip). */
+export const CAUSE_GROUP_HINTS: Record<CauseGroup, string> = {
+	idea: "Wrong idea: relearn the concept",
+	recall: "Recall or cue: memorize it, or learn when it applies",
+	steps: "Execution: practise the procedure",
+	method: "Correct, but a better method exists",
+};
+
 /** Version of the built-in rules for how an entry is written (instructions.ts WRITING_RULES).
  * Bump it in a release that changes those rules: saved entries written under an older
  * version are then offered a rewrite in the library.

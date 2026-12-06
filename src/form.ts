@@ -1,5 +1,5 @@
 /** Plain-DOM entry form shared by the session card and the library edit dialog. */
-import { CAUSES, FIELD_LIMITS, type EntryFields } from "./contract.ts";
+import { CAUSES, CAUSE_GROUPS, CAUSE_GROUP_HINTS, FIELD_LIMITS, type Cause, type EntryFields } from "./contract.ts";
 
 let listCounter = 0;
 
@@ -8,6 +8,17 @@ export function el<K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K,
 	if (className) node.className = className;
 	if (text !== undefined) node.textContent = text;
 	return node;
+}
+
+/** A cause chip, colored by the kind of fix it calls for. */
+export function causeChip(doc: Document, cause: Cause, className = ""): HTMLSpanElement {
+	const chip = el(doc, "span", `mt-chip mt-cause ${className}`.trim(), cause);
+	const group = CAUSE_GROUPS[cause];
+	if (group) {
+		chip.dataset.causeGroup = group;
+		chip.title = CAUSE_GROUP_HINTS[group];
+	}
+	return chip;
 }
 
 export interface EntryForm {
@@ -90,7 +101,7 @@ export type TextMount = (container: HTMLElement, text: string) => void;
 export function renderFields(doc: Document, fields: EntryFields, mountText?: TextMount): HTMLElement {
 	const box = el(doc, "div", "mt-fields");
 	const meta = el(doc, "div", "mt-meta");
-	meta.append(el(doc, "span", "mt-chip", fields.subject), el(doc, "span", "mt-chip", fields.cause));
+	meta.append(el(doc, "span", "mt-chip", fields.subject), causeChip(doc, fields.cause));
 	const concept = el(doc, "div", "mt-concept mt-text");
 	if (mountText) mountText(concept, fields.concept); else concept.textContent = fields.concept;
 	box.append(concept, meta);
