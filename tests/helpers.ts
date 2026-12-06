@@ -100,11 +100,13 @@ export function setup(dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "mis
 	} as unknown as PluginBackendContext;
 	activate(ctx);
 	const call = async (name: string, input: unknown = {}) => handlers.get(name)!(input) as any;
-	const tool = (chatId = "chat1") => registrations.tools[0]!.create({ chatId, agent: "practice" })[0];
+	const tools = (chatId = "chat1") => registrations.tools[0]!.create({ chatId, agent: "practice" });
+	const tool = (chatId = "chat1") => tools(chatId)[0];
+	const listTool = (chatId = "chat1") => tools(chatId).find(t => t.name === "list_mistakes");
 	/** Wait until the running import or rewrite job has finished. */
 	const jobDone = async () => {
 		while ((await call("get-job")).job?.running) await new Promise(resolve => setImmediate(resolve));
 		return (await call("get-job")).job;
 	};
-	return { dataDirectory, call, tool, emitted, registrations, started, jobDone };
+	return { dataDirectory, call, tool, tools, listTool, emitted, registrations, started, jobDone };
 }

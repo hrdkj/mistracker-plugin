@@ -1,4 +1,4 @@
-import { TOOL_NAME } from "./contract.ts";
+import { LIST_TOOL_NAME, TOOL_NAME } from "./contract.ts";
 
 /** When an entry is worth proposing; shared by the practice agent and the import drafter. */
 export const WHEN_RULES = [
@@ -53,6 +53,7 @@ export function practiceInstructions(customStyle = ""): string {
 		"If your `conclude` miss class was `careless`, do not propose an entry.",
 		"Propose one entry per problem, for the bigger gap. Propose a second entry, in its own call, only when the attempt shows two separate gaps and the smaller one is also major: a gap worth an entry on its own. Never propose more than two. The second entry's cause follows its own gap.",
 		"Do not mention the tracker unless the learner asks about it.",
+		`If the learner asks to review past mistakes, drill weak spots or check what they previously missed, call \`${LIST_TOOL_NAME}\` (optionally filtered by \`subject\` or \`query\`) to read their saved entries. Do not call \`${LIST_TOOL_NAME}\` or bring up past mistakes unless the learner asks.`,
 		"Pick the cause that follows from the miss class you gave in `conclude`; a `cue` miss is Never learned, Forgot or Didn't apply. Reuse an existing subject name when one fits; otherwise choose a broad course-level subject such as \"Statistics\" or \"Machine Learning\", not a narrow topic.",
 		"",
 		WRITING_RULES,
