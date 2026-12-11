@@ -5,7 +5,7 @@ import { findMissedProblems, problemForEntry, type MissedProblem, type ProblemCo
 import { DRAFT_WORKER, REWRITE_WORKER, checkDraft, checkRewrite, draftPrompt, draftWorker, rewritePrompt, rewriteWorker, type DraftInput, type RewriteInput } from "./drafting.ts";
 import { WRITING_RULES, practiceInstructions } from "./instructions.ts";
 import { entryStyle, knownSubjects, openStore, outdatedEntries, pruneEntries, renameSubject, reviewEntries, savedSubjects, sessionSubjects, styleKey, type Store } from "./store.ts";
-import { createProposeTool } from "./tool.ts";
+import { createListTool, createProposeTool } from "./tool.ts";
 import { addImported, exportJson, exportMarkdown, parseJsonExport } from "./transfer.ts";
 import { checkForUpdate, installUpdate, type UpdateInfo } from "./update.ts";
 
@@ -62,7 +62,7 @@ export function activate(ctx: PluginBackendContext): void {
 		unregisterInstructions();
 		unregisterInstructions = ctx.registerInstructions({ agents: ["practice"], text: practiceInstructions(store.get().settings.customStyle) });
 	};
-	ctx.registerTools({ agents: ["practice"], create: context => [createProposeTool(ctx, store, context, notify)] });
+	ctx.registerTools({ agents: ["practice"], create: context => [createProposeTool(ctx, store, context, notify), createListTool(ctx, store)] });
 	ctx.cleanup(ctx.workers.register(draftWorker));
 	ctx.cleanup(ctx.workers.register(rewriteWorker));
 

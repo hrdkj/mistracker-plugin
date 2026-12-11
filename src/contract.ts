@@ -1,6 +1,7 @@
 /** Shared, browser-safe entry shapes and validation for Mistracker. */
 
 export const TOOL_NAME = "propose_mistake";
+export const LIST_TOOL_NAME = "list_mistakes";
 export const CHANGED_TOPIC = "changed";
 /** Progress of an import or rewrite job; carries no data, re-read with get-job. */
 export const JOB_TOPIC = "job";

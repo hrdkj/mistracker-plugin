@@ -9,11 +9,11 @@ import { STORE_FILE, V1_BACKUP_FILE } from "../src/store.ts";
 import { latestProblemStatement } from "../src/session.ts";
 import { fields, setup } from "./helpers.ts";
 
-test("registers practice-only instructions and tool", () => {
-	const { registrations, tool } = setup();
+test("registers practice-only instructions and tools", () => {
+	const { registrations, tools } = setup();
 	assert.deepEqual((registrations.instructions[0] as { agents: string[] }).agents, ["practice"]);
 	assert.deepEqual(registrations.tools[0]!.agents, ["practice"]);
-	assert.equal(tool().name, "propose_mistake");
+	assert.deepEqual(tools().map(t => t.name), ["propose_mistake", "list_mistakes"]);
 });
 
 test("proposal is pending, captures the latest clean problem, and saves with edits", async () => {
@@ -206,6 +206,7 @@ test("instructions ask for short human notes with LaTeX and code formatting", ()
 	assert.match(text, /An entry covers exactly one gap/);
 	assert.match(text, /Propose a second entry, in its own call, only when/);
 	assert.match(text, /Never propose more than two/);
+	assert.match(text, /`list_mistakes`/);
 	assert.doesNotMatch(text, /Mermaid|Next time/);
 	assert.doesNotMatch(JSON.stringify(tool().parameters), /words each/, "length rules live only in the instructions");
 	assert.doesNotMatch(text, /encode line breaks/, "escaped line breaks made the agent write a literal \\n");
