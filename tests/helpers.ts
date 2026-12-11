@@ -55,6 +55,7 @@ export function setup(dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "mis
 	const definitions = new Map<string, any>();
 	const tasks = new Map<string, { definitionId: string; options: any }>();
 	const started: { definitionId: string; options: any }[] = [];
+	const cancelled: string[] = [];
 	const controller = new AbortController();
 	const workers = {
 		register: (definition: any) => { definitions.set(definition.id, definition); return () => definitions.delete(definition.id); },
@@ -76,7 +77,7 @@ export function setup(dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "mis
 				return { id, status: "failed", error: { code: "run_error", message: (error as Error).message } };
 			}
 		},
-		cancel: () => {},
+		cancel: (id: string) => { cancelled.push(id); },
 	};
 	const ctx = {
 		manifest: { id: "mistracker", version: "0.3.0" },
@@ -106,5 +107,5 @@ export function setup(dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "mis
 		while ((await call("get-job")).job?.running) await new Promise(resolve => setImmediate(resolve));
 		return (await call("get-job")).job;
 	};
-	return { dataDirectory, call, tool, emitted, registrations, started, jobDone };
+	return { dataDirectory, call, tool, emitted, registrations, started, cancelled, jobDone };
 }

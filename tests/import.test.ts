@@ -197,3 +197,32 @@ test("drafts from one session run in order and see the subjects chosen before th
 	assert.match(prompt("s1:c6"), /Subjects already used for this session: "Statistics"\./);
 	assert.match(prompt("s1:c6"), /Existing subjects \(reuse one only if this problem belongs to that course\): "Statistics"\./, "drafts waiting for review count as existing subjects");
 });
+
+test("settings show the writing style, the default rules and the model in use", async () => {
+	const { call } = host();
+	const view = await call("get-settings");
+	assert.deepEqual(view.settings, { customStyle: "" });
+	assert.match(view.defaultRules, /### Writing the entry/);
+	assert.equal(view.model, "Acme Strong");
+	assert.equal(view.modelError, undefined);
+	await call("save-settings", { model: { provider: "acme", id: "cheap" } });
+	assert.equal((await call("get-settings")).model, "Acme Cheap");
+
+	const none = host({ catalog: { models: [], defaults: null, slots: { strong: null, cheap: null, vision: null } } });
+	const empty = await none.call("get-settings");
+	assert.equal(empty.model, null);
+	assert.match(empty.modelError, /No model is configured/);
+});
+
+test("cancel stops the running task and starts no more", async () => {
+	const { call, started, cancelled, jobDone } = host({ respond: () => new Promise(resolve => setTimeout(() => resolve({ entry: null }), 20)) });
+	assert.equal((await call("start-import")).job.total, 2);
+	const { job } = await call("cancel-job");
+	assert.equal(job.cancelled, true);
+	assert.deepEqual(cancelled, ["task-1"]);
+	const done = await jobDone();
+	assert.equal(done.running, false);
+	assert.equal(done.cancelled, true);
+	assert.equal(started.length, 1, "the second problem of the session never starts");
+	assert.deepEqual(await call("cancel-job"), { job: done }, "cancelling a finished job changes nothing");
+});
