@@ -84,7 +84,7 @@ export function renderReview(ctx: PluginFrontendContext, doc: Document, signal: 
 		head.append(el(doc, "span", "mt-card-title", isRewrite ? "Suggested rewrite" : `Imported${source}`));
 		const date = formatDate(entry.createdAt);
 		if (date && !isRewrite) head.append(el(doc, "span", "mt-muted", date));
-		if (entry.chatId) button(ctx, head, signal, { label: "Open session", variant: "link", onClick: () => ctx.app.openSession(entry.chatId) });
+		if (entry.chatId) button(ctx, head, signal, { label: "Open session", variant: "link", onClick: () => ctx.app.openSession(entry.chatId, { toolCallId: entry.toolCallId }) });
 		card.append(head);
 
 		if (isRewrite) {

@@ -44,8 +44,9 @@ Each entry has:
 - How to avoid it: the cue in a problem that should trigger the fix and what to do when
   you see it, in one or two plain sentences (Markdown, LaTeX math and code blocks
   supported in every note)
-- The problem statement and a link back to the session. Long problems are clipped to
-  about six lines in the library, with a **Show more** toggle
+- The problem statement and a link back to the session, which opens it at the mistake
+  card (or, for an imported entry, at the problem's conclusion). Long problems are clipped
+  to about six lines in the library, with a **Show more** toggle
 
 To fix or merge subjects (say, "ML" and "Machine Learning"), click the pencil on a
 subject's header in the library and rename it. Renaming it to an existing subject merges
