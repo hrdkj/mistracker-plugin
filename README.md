@@ -79,8 +79,10 @@ from before you installed Mistracker. **Find problems** only reads your sessions
 entries** then asks a model to write one entry per problem from its transcript, or to skip a
 problem with nothing worth recording.
 
-Drafts wait under **To review** at the top of the library, with **Save**, **Edit** and
-**Dismiss**. Nothing is saved without you. Each problem is drafted at most once, even after
+Drafts wait under **To review (N)** at the top of the library, with **Save**, **Edit** and
+**Dismiss**. The section is folded by default so your saved mistakes stay in view; click its
+header to open or close it. Your browser remembers the choice, and the section opens by
+itself when an import or rewrite finishes with new drafts. Nothing is saved without you. Each problem is drafted at most once, even after
 you dismiss its draft. A draft that failed is tried again on the next import.
 
 Drafting and rewriting use the **Drafting model** in the settings, or the LearnHarness

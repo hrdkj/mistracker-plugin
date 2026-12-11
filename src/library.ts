@@ -3,6 +3,7 @@ import type { PluginFrontendContext } from "learnharness-plugin-api";
 import { FIELD_LIMITS, pickFields, type Entry, type OperationOutput } from "./contract.ts";
 import { causeChip, createEntryForm, el } from "./form.ts";
 import { mountJobLine } from "./job-line.ts";
+import { hasNewReviewItems, readReviewOpen, writeReviewOpen } from "./review-fold.ts";
 import { outdatedText, renderReview } from "./review.ts";
 import { entryMatches, searchTerms } from "./search.ts";
 import { button, call, childScope, errorText, plural, subscribeRefresh } from "./ui-common.ts";
@@ -41,6 +42,12 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 	/** Imported drafts dismissed while this view is open, shown with Undo. */
 	const dismissedDrafts = new Map<string, Entry>();
 	let jobRunning = false;
+	const storage = (() => { try { return doc.defaultView?.localStorage; } catch { return undefined; } })();
+	let reviewOpen = readReviewOpen(storage);
+	/** Review item ids when an import or rewrite job started; new drafts after it open the section. */
+	let reviewBeforeJob: Set<string> | undefined;
+	/** The job ended; the next load is the last one that may auto-open for it. */
+	let jobEnded = false;
 	const jobLine = mountJobLine(ctx, jobArea, viewSignal, {
 		kinds: ["import", "rewrite"],
 		showLast: false,
@@ -48,6 +55,8 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 			const running = !!job?.running;
 			if (running === jobRunning) return;
 			jobRunning = running;
+			if (running) reviewBeforeJob = new Set(data?.review.map(entry => entry.id) ?? []);
+			else if (reviewBeforeJob) jobEnded = true;
 			render();
 		},
 	});
@@ -369,7 +378,7 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 			});
 			reviewArea.append(notice);
 		}
-		const review = renderReview(ctx, doc, signal, { review: data.review, subjects: data.subjects, dismissed: dismissedDrafts, viewSignal, reload: () => void load() });
+		const review = renderReview(ctx, doc, signal, { review: data.review, subjects: data.subjects, dismissed: dismissedDrafts, viewSignal, reload: () => void load(), open: reviewOpen, onToggle: open => { reviewOpen = open; writeReviewOpen(storage, open); } });
 		if (review) reviewArea.append(review);
 	};
 
@@ -387,6 +396,12 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 			const next = await call(ctx, "list-entries", {});
 			if (viewSignal.aborted) return;
 			data = next;
+			if (reviewBeforeJob && hasNewReviewItems(reviewBeforeJob, next.review)) {
+				// Open for this view only, so an explicit close stays the saved choice.
+				reviewOpen = true;
+				reviewBeforeJob = undefined;
+			}
+			if (jobEnded) { reviewBeforeJob = undefined; jobEnded = false; }
 			// Drop Undo rows for entries restored elsewhere (e.g. from their session card).
 			for (const entry of next.entries) recentlyDeleted.delete(entry.id);
 			for (const entry of [...next.entries, ...next.review]) dismissedDrafts.delete(entry.id);
