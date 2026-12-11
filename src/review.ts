@@ -14,7 +14,13 @@ export interface ReviewOptions {
 	viewSignal: AbortSignal;
 	/** Reload the library after a change. */
 	reload: () => void;
+	/** Whether the section starts expanded. */
+	open: boolean;
+	/** Called when the learner expands or collapses the section. */
+	onToggle: (open: boolean) => void;
 }
+
+let sectionCount = 0;
 
 const rewriteFields = (entry: Entry): EntryFields => ({ ...pickFields(entry), ...(entry.rewrite ? { concept: entry.rewrite.concept, whyHappened: entry.rewrite.whyHappened, howToAvoid: entry.rewrite.howToAvoid } : {}) });
 
@@ -24,7 +30,31 @@ export function renderReview(ctx: PluginFrontendContext, doc: Document, signal: 
 	if (!items.length) return undefined;
 	const section = el(doc, "section", "mt-review");
 	const waiting = options.review.length;
-	section.append(el(doc, "h2", "mt-review-title", waiting ? `To review (${waiting})` : "To review"));
+	const bodyId = `mt-review-body-${++sectionCount}`;
+	const toggle = el(doc, "button", "mt-review-toggle");
+	toggle.type = "button";
+	toggle.setAttribute("aria-controls", bodyId);
+	toggle.append(
+		el(doc, "span", "mt-review-chevron"),
+		el(doc, "span", "mt-review-title", waiting ? `To review (${waiting})` : "To review"),
+		el(doc, "span", "mt-muted mt-review-hint", "Save, edit or dismiss imported drafts"),
+	);
+	const body = el(doc, "div", "mt-review-body");
+	body.id = bodyId;
+	const setOpen = (open: boolean) => {
+		toggle.setAttribute("aria-expanded", String(open));
+		section.classList.toggle("mt-review-open", open);
+		body.hidden = !open;
+	};
+	setOpen(options.open);
+	toggle.addEventListener("click", () => {
+		const open = body.hidden;
+		setOpen(open);
+		options.onToggle(open);
+	}, { signal });
+	const heading = el(doc, "h2", "mt-review-heading");
+	heading.append(toggle);
+	section.append(heading, body);
 	const markdown = (container: HTMLElement, text: string) => { ctx.ui.mountMarkdown(container, { text }, { signal }); };
 
 	/** Edit in a dialog, so progress refreshes of the library do not reset what is typed. */
@@ -121,7 +151,7 @@ export function renderReview(ctx: PluginFrontendContext, doc: Document, signal: 
 		return card;
 	};
 
-	for (const entry of items) section.append(renderItem(entry));
+	for (const entry of items) body.append(renderItem(entry));
 	return section;
 }
 

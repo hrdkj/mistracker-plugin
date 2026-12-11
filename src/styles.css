@@ -143,7 +143,15 @@
 .mt-root .mt-notice { margin-bottom: 12px; }
 .mt-root .mt-notice-text { margin: 0; }
 .mt-root .mt-review { margin-bottom: 20px; }
-.mt-root .mt-review-title { font-size: 15px; font-weight: 600; margin: 0 0 8px; }
+.mt-root .mt-review-heading { margin: 0 0 8px; font-size: inherit; font-weight: inherit; }
+.mt-root .mt-review-toggle { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; width: 100%; padding: 4px 0; margin: 0; border: 0; background: none; color: var(--foreground, inherit); font: inherit; text-align: left; cursor: pointer; border-radius: 4px; }
+.mt-root .mt-review-toggle:focus-visible { outline: 2px solid var(--ring, var(--border, #8885)); outline-offset: 2px; }
+.mt-root .mt-review-toggle:hover .mt-review-hint { color: var(--foreground, inherit); }
+.mt-root .mt-review-chevron { display: inline-block; width: 6px; height: 6px; border-right: 2px solid var(--muted-foreground, #8889); border-bottom: 2px solid var(--muted-foreground, #8889); transform: rotate(-45deg); transition: transform 0.15s; align-self: center; }
+.mt-root .mt-review-open .mt-review-chevron { transform: rotate(45deg); }
+.mt-root .mt-review-title { font-size: 15px; font-weight: 600; margin: 0; }
+.mt-root .mt-review-hint { font-size: 12px; }
+.mt-root .mt-review-body[hidden] { display: none; }
 .mt-root .mt-review-item { margin-bottom: 10px; }
 .mt-root .mt-review-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin-bottom: 4px; }
 .mt-root .mt-review-head .mt-card-title { margin-bottom: 0; }
