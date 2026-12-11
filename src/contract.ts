@@ -222,5 +222,7 @@ export interface Operations {
 export type OperationName = keyof Operations;
 export type OperationInput<K extends OperationName> = Operations[K]["input"];
 export type OperationOutput<K extends OperationName> = Operations[K]["output"];
+/** One backend handler per operation. Input is untyped because it arrives from the browser. */
+export type Handlers = { [K in OperationName]: (input: Record<string, unknown>) => OperationOutput<K> | Promise<OperationOutput<K>> };
 /** Operations that change one entry and return it. */
 export type EntryOperation = { [K in OperationName]: OperationOutput<K> extends EntryResult ? K : never }[OperationName];

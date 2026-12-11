@@ -1,0 +1,111 @@
+/** Operations on saved entries and proposals: status changes, edits, subjects, export and import. */
+import { mergeFields, pickFields, validateSubject, type Entry, type EntryFields, type EntryStatus, type Handlers } from "./contract.ts";
+import { renameSubject, savedSubjects, type Store } from "./store.ts";
+import { addImported, exportJson, exportMarkdown, parseJsonExport } from "./transfer.ts";
+
+/** Undo: a dismissed proposal returns to pending, a deleted entry returns to saved. */
+const RESTORED: Partial<Record<EntryStatus, EntryStatus>> = { dismissed: "pending", deleted: "saved" };
+
+function entryOf(store: Store, id: unknown, status?: EntryStatus): Entry {
+	if (typeof id !== "string") throw new Error("Entry id is required.");
+	const entry = store.get().entries[id];
+	if (!entry) throw new Error("That entry no longer exists.");
+	if (status && entry.status !== status) throw new Error(`That entry is already ${entry.status}.`);
+	return entry;
+}
+
+export function entryOperations(store: Store, notify: () => void) {
+	const move = (entry: Entry, status: EntryStatus, fields?: EntryFields) => {
+		const next = store.change(state => {
+			const moved: Entry = { ...state.entries[entry.id]!, ...fields, status, updatedAt: new Date().toISOString() };
+			state.entries[entry.id] = moved;
+			return moved;
+		});
+		notify();
+		return { entry: next };
+	};
+
+	const stamp = () => new Date().toISOString().slice(0, 10);
+
+	return {
+		"get-proposal": input => {
+			const entry = typeof input.id === "string" ? store.get().entries[input.id] : undefined;
+			return { entry: entry ?? null, subjects: savedSubjects(store.get()) };
+		},
+
+		"save-proposal": input => {
+			const entry = entryOf(store, input.id, "pending");
+			return move(entry, "saved", mergeFields(pickFields(entry), input.edits));
+		},
+
+		"dismiss-proposal": input => move(entryOf(store, input.id, "pending"), "dismissed"),
+
+		"update-entry": input => {
+			const entry = entryOf(store, input.id, "saved");
+			return move(entry, "saved", mergeFields(pickFields(entry), input.edits));
+		},
+
+		"delete-entry": input => move(entryOf(store, input.id, "saved"), "deleted"),
+
+		"restore-entry": input => {
+			const entry = entryOf(store, input.id);
+			const status = RESTORED[entry.status];
+			if (!status) throw new Error(`That entry is ${entry.status} and cannot be restored.`);
+			return move(entry, status);
+		},
+
+		/** Accept a suggested rewrite, optionally with the learner's own edits. */
+		"accept-rewrite": input => {
+			const entry = entryOf(store, input.id, "saved");
+			const rewrite = entry.rewrite;
+			if (!rewrite) throw new Error("That entry has no suggested rewrite.");
+			const fields = mergeFields({ ...pickFields(entry), concept: rewrite.concept, whyHappened: rewrite.whyHappened, howToAvoid: rewrite.howToAvoid }, input.edits);
+			const updated = store.change(state => {
+				const { rewrite: _done, ...rest } = state.entries[entry.id]!;
+				const next: Entry = { ...rest, ...fields, style: rewrite.style, updatedAt: new Date().toISOString() };
+				state.entries[entry.id] = next;
+				return next;
+			});
+			notify();
+			return { entry: updated };
+		},
+
+		/** Keep the entry's text; it then counts as reviewed for the rewrite's style. */
+		"dismiss-rewrite": input => {
+			const entry = entryOf(store, input.id, "saved");
+			const rewrite = entry.rewrite;
+			if (!rewrite) throw new Error("That entry has no suggested rewrite.");
+			const kept = store.change(state => {
+				const { rewrite: _done, ...rest } = state.entries[entry.id]!;
+				const next: Entry = { ...rest, style: rewrite.style };
+				state.entries[entry.id] = next;
+				return next;
+			});
+			notify();
+			return { entry: kept };
+		},
+
+		/** Rename a subject on every entry; renaming to an existing subject merges them. */
+		"rename-subject": input => {
+			if (typeof input.from !== "string" || !input.from) throw new Error("Choose a subject to rename.");
+			const from = input.from;
+			const to = validateSubject(input.to);
+			if (!savedSubjects(store.get()).includes(from)) throw new Error("That subject no longer exists.");
+			if (to === from) return { renamed: 0, subject: to };
+			const renamed = store.change(state => renameSubject(state, from, to, new Date().toISOString()));
+			notify();
+			return { renamed, subject: to };
+		},
+
+		"export-markdown": () => ({ filename: `mistracker-${stamp()}.md`, content: exportMarkdown(store.get()) }),
+		"export-json": () => ({ filename: `mistracker-${stamp()}.json`, content: JSON.stringify(exportJson(store.get()), null, "\t") + "\n" }),
+
+		"import-json": input => {
+			if (typeof input.text !== "string") throw new Error("Choose a Mistracker JSON export to import.");
+			const entries = parseJsonExport(input.text);
+			const result = store.change(state => addImported(state, entries));
+			if (result.added > 0 || result.updated > 0) notify();
+			return result;
+		},
+	} satisfies Partial<Handlers>;
+}
