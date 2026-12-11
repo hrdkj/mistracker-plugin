@@ -181,3 +181,46 @@ export interface JobStatus {
 	/** Message of the latest failure. */
 	error?: string;
 }
+
+export interface ExportFile { filename: string; content: string }
+
+/** A model the backend can use, or why it can't use one. */
+export interface ModelChoice { model: string | null; modelError?: string }
+
+type NoInput = Record<string, never>;
+type EntryResult = { entry: Entry };
+type JobResult = { job: JobStatus | null };
+
+/** Every backend operation: what the frontend sends and what it gets back. The backend
+ * still validates each input, since it arrives from the browser. */
+export interface Operations {
+	"get-proposal": { input: { id: string }; output: { entry: Entry | null; subjects: string[] } };
+	"save-proposal": { input: { id: string; edits?: Partial<EntryFields> }; output: EntryResult };
+	"dismiss-proposal": { input: { id: string }; output: EntryResult };
+	"restore-entry": { input: { id: string }; output: EntryResult };
+	"list-entries": { input: NoInput; output: { entries: Entry[]; subjects: string[]; review: Entry[]; outdated: number; job: JobStatus | null } };
+	"update-entry": { input: { id: string; edits: Partial<EntryFields> }; output: EntryResult };
+	"delete-entry": { input: { id: string }; output: EntryResult };
+	"rename-subject": { input: { from: string; to: string }; output: { renamed: number; subject: string } };
+	"export-markdown": { input: NoInput; output: ExportFile };
+	"export-json": { input: NoInput; output: ExportFile };
+	"import-json": { input: { text: string }; output: { added: number; updated: number; skipped: number } };
+	"get-settings": { input: NoInput; output: ModelChoice & { settings: Settings; defaultRules: string } };
+	"save-settings": { input: { customStyle?: string; model?: Settings["model"] | null }; output: { settings: Settings; outdated: number } };
+	"scan-sessions": { input: NoInput; output: ModelChoice & { sessions: number; busy: number; problems: number } };
+	"start-import": { input: NoInput; output: { job: JobStatus } };
+	"start-rewrite": { input: NoInput; output: { job: JobStatus } };
+	"get-job": { input: NoInput; output: JobResult };
+	"cancel-job": { input: NoInput; output: JobResult };
+	"accept-rewrite": { input: { id: string; edits?: Partial<EntryFields> }; output: EntryResult };
+	"dismiss-rewrite": { input: { id: string }; output: EntryResult };
+	/** `installed` once this run installed an update; otherwise `latest` and `newer`. */
+	"check-update": { input: NoInput; output: { current: string; latest?: string; newer?: boolean; installed?: string } };
+	"install-update": { input: NoInput; output: { installed: string } };
+}
+
+export type OperationName = keyof Operations;
+export type OperationInput<K extends OperationName> = Operations[K]["input"];
+export type OperationOutput<K extends OperationName> = Operations[K]["output"];
+/** Operations that change one entry and return it. */
+export type EntryOperation = { [K in OperationName]: OperationOutput<K> extends EntryResult ? K : never }[OperationName];

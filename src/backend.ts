@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { PluginBackendContext, PluginModelSpec } from "learnharness-plugin-api";
-import { CHANGED_TOPIC, JOB_TOPIC, mergeFields, pickFields, validateCustomStyle, validateSubject, type Entry, type JobStatus, type Settings } from "./contract.ts";
+import { CHANGED_TOPIC, JOB_TOPIC, mergeFields, pickFields, validateCustomStyle, validateSubject, type Entry, type JobStatus, type OperationName, type OperationOutput, type Settings } from "./contract.ts";
 import { findMissedProblems, problemForEntry, type MissedProblem, type ProblemContext, type SessionRecord } from "./backfill.ts";
 import { DRAFT_WORKER, REWRITE_WORKER, checkDraft, checkRewrite, draftPrompt, draftWorker, rewritePrompt, rewriteWorker, type DraftInput, type RewriteInput } from "./drafting.ts";
 import { WRITING_RULES, practiceInstructions } from "./instructions.ts";
@@ -66,7 +66,7 @@ export function activate(ctx: PluginBackendContext): void {
 	ctx.cleanup(ctx.workers.register(draftWorker));
 	ctx.cleanup(ctx.workers.register(rewriteWorker));
 
-	const register = (name: string, handler: (input: Record<string, unknown>) => unknown) =>
+	const register = <K extends OperationName>(name: K, handler: (input: Record<string, unknown>) => OperationOutput<K> | Promise<OperationOutput<K>>) =>
 		ctx.handle(name, input => {
 			if (ctx.signal.aborted) throw new Error("Mistracker is not active.");
 			return handler(objectInput(input));

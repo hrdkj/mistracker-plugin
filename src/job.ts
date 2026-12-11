@@ -2,7 +2,7 @@
 import type { PluginFrontendContext } from "learnharness-plugin-api";
 import type { JobStatus } from "./contract.ts";
 import { el } from "./form.ts";
-import { button, childScope, errorText, plural, subscribeJob } from "./ui-common.ts";
+import { button, call, childScope, errorText, plural, subscribeJob } from "./ui-common.ts";
 
 export function jobText(job: JobStatus): string {
 	const failed = job.failed ? ` ${plural(job.failed, "request", "requests")} failed${job.error ? `: ${job.error}` : "."}` : "";
@@ -53,7 +53,7 @@ export function mountJobLine(ctx: PluginFrontendContext, parent: HTMLElement, vi
 		line.append(el(doc, "span", job.running ? "mt-muted" : "", jobText(job)));
 		if (job.running && !job.cancelled) {
 			button(ctx, line, scope.signal, { label: "Cancel", variant: "link", onClick: async () => {
-				try { render((await ctx.call<{ job: JobStatus | null }>("cancel-job", {})).job); }
+				try { render((await call(ctx, "cancel-job", {})).job); }
 				catch (failure) { render(job, errorText(failure)); }
 			} });
 		}
@@ -62,7 +62,7 @@ export function mountJobLine(ctx: PluginFrontendContext, parent: HTMLElement, vi
 	const load = async (started = false) => {
 		if (started) seenRunning = true;
 		try {
-			const { job } = await ctx.call<{ job: JobStatus | null }>("get-job", {});
+			const { job } = await call(ctx, "get-job", {});
 			if (viewSignal.aborted) return;
 			if (job?.running && options.kinds.includes(job.kind)) seenRunning = true;
 			render(job);

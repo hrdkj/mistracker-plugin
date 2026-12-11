@@ -1,9 +1,9 @@
 /** Library section for entries waiting on the learner: imported drafts (Save, Edit,
  * Dismiss) and suggested rewrites of saved entries (Accept, Edit, Keep current). */
 import type { PluginFrontendContext } from "learnharness-plugin-api";
-import { pickFields, type Entry, type EntryFields } from "./contract.ts";
+import { pickFields, type Entry, type EntryFields, type EntryOperation, type OperationInput } from "./contract.ts";
 import { createEntryForm, el, renderFields } from "./form.ts";
-import { button, errorText, formatDate, plural } from "./ui-common.ts";
+import { button, call, errorText, formatDate, plural } from "./ui-common.ts";
 
 export interface ReviewOptions {
 	review: Entry[];
@@ -43,7 +43,7 @@ export function renderReview(ctx: PluginFrontendContext, doc: Document, signal: 
 					label: "Save",
 					onClick: async () => {
 						try {
-							await ctx.call(isRewrite ? "accept-rewrite" : "save-proposal", { id: entry.id, edits: form.read() });
+							await call(ctx, isRewrite ? "accept-rewrite" : "save-proposal", { id: entry.id, edits: form.read() });
 							handle.dispose();
 							options.reload();
 						} catch (failure) { error.textContent = errorText(failure); }
@@ -59,9 +59,9 @@ export function renderReview(ctx: PluginFrontendContext, doc: Document, signal: 
 	const renderItem = (entry: Entry): HTMLElement => {
 		const card = el(doc, "div", "mt-card mt-review-item");
 		const error = el(doc, "p", "mt-error");
-		const run = async (operation: string, input: unknown, after?: (entry: Entry) => void) => {
+		const run = async <K extends EntryOperation>(operation: K, input: OperationInput<K>, after?: (entry: Entry) => void) => {
 			try {
-				const result = await ctx.call<{ entry: Entry }>(operation, input);
+				const result = await call(ctx, operation, input);
 				after?.(result.entry);
 				options.reload();
 			} catch (failure) { error.textContent = errorText(failure); }

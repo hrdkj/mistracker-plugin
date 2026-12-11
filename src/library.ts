@@ -1,11 +1,11 @@
 /** Library view: saved entries grouped by subject, with in-place Undo for deletions. */
 import type { PluginFrontendContext } from "learnharness-plugin-api";
-import { FIELD_LIMITS, pickFields, type Entry, type JobStatus } from "./contract.ts";
+import { FIELD_LIMITS, pickFields, type Entry, type OperationOutput } from "./contract.ts";
 import { causeChip, createEntryForm, el } from "./form.ts";
 import { mountJobLine } from "./job.ts";
 import { outdatedText, renderReview } from "./review.ts";
 import { entryMatches, searchTerms } from "./search.ts";
-import { button, childScope, errorText, plural, subscribeRefresh } from "./ui-common.ts";
+import { button, call, childScope, errorText, plural, subscribeRefresh } from "./ui-common.ts";
 
 const svg = (paths: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
 const ICON_OPEN = svg('<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>');
@@ -15,7 +15,7 @@ const ICON_DELETE = svg('<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6
 /** Matches the max-height of `.mt-clamp.mt-clamped` in styles.css (about 6 lines). */
 const PROBLEM_CLAMP_PX = 150;
 
-interface LibraryData { entries: Entry[]; subjects: string[]; review: Entry[]; outdated: number; job: JobStatus | null }
+type LibraryData = OperationOutput<"list-entries">;
 
 /** What render() put on screen, so the search filter can show and hide it without re-rendering. */
 interface RenderedLibrary {
@@ -74,7 +74,7 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 					label: "Save",
 					onClick: async () => {
 						try {
-							await ctx.call("update-entry", { id: entry.id, edits: form.read() });
+							await call(ctx, "update-entry", { id: entry.id, edits: form.read() });
 							handle.dispose();
 							void load();
 						} catch (failure) { error.textContent = errorText(failure); }
@@ -124,7 +124,7 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 				body.append(box);
 				const submit = async () => {
 					try {
-						await ctx.call("rename-subject", { from: subject, to: input.value });
+						await call(ctx, "rename-subject", { from: subject, to: input.value });
 						const target = input.value.trim();
 						if (closedSubjects.delete(subject)) closedSubjects.add(target);
 						handle.dispose();
@@ -146,7 +146,7 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 
 	const deleteEntry = async (entry: Entry) => {
 		try {
-			const result = await ctx.call<{ entry: Entry }>("delete-entry", { id: entry.id });
+			const result = await call(ctx, "delete-entry", { id: entry.id });
 			recentlyDeleted.set(entry.id, result.entry);
 			actionError = "";
 		} catch (failure) { actionError = errorText(failure); }
@@ -155,7 +155,7 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 
 	const restoreEntry = async (entry: Entry) => {
 		try {
-			await ctx.call("restore-entry", { id: entry.id });
+			await call(ctx, "restore-entry", { id: entry.id });
 			recentlyDeleted.delete(entry.id);
 			actionError = "";
 		} catch (failure) { actionError = errorText(failure); }
@@ -362,7 +362,7 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 				variant: "outline",
 				onClick: async () => {
 					try {
-						await ctx.call("start-rewrite", {});
+						await call(ctx, "start-rewrite", {});
 						await jobLine.load(true);
 					} catch (failure) { error.textContent = errorText(failure); }
 				},
@@ -384,7 +384,7 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 
 	const load = async () => {
 		try {
-			const next = await ctx.call<LibraryData>("list-entries", {});
+			const next = await call(ctx, "list-entries", {});
 			if (viewSignal.aborted) return;
 			data = next;
 			// Drop Undo rows for entries restored elsewhere (e.g. from their session card).

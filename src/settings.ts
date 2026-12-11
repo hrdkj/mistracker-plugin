@@ -1,15 +1,10 @@
 /** Mistracker settings: writing style, drafting model, import from practice sessions,
  * export and import entries, and update the plugin from GitHub. */
 import type { PluginFrontendContext } from "learnharness-plugin-api";
-import { CUSTOM_STYLE_LIMIT, type JobStatus, type Settings } from "./contract.ts";
+import { CUSTOM_STYLE_LIMIT, type ExportFile, type ModelChoice, type Settings } from "./contract.ts";
 import { el } from "./form.ts";
 import { mountJobLine } from "./job.ts";
-import { button, childScope, errorText, plural } from "./ui-common.ts";
-
-interface ExportFile { filename: string; content: string }
-interface UpdateCheck { current: string; latest?: string; newer?: boolean; installed?: string }
-interface SettingsView { settings: Settings; defaultRules: string; model: string | null; modelError?: string }
-interface ScanResult { sessions: number; busy: number; problems: number; model: string | null; modelError?: string }
+import { button, call, childScope, errorText, plural } from "./ui-common.ts";
 
 function download(doc: Document, file: ExportFile, type: string): void {
 	const url = URL.createObjectURL(new Blob([file.content], { type }));
@@ -80,7 +75,7 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 	rules.append(el(doc, "summary", "mt-rules-summary", "Show the default writing rules"), rulesText);
 	writing.actions.before(styleInput, rules);
 	const saveStyle = (customStyle: string) => runWriting(async () => {
-		const result = await ctx.call<{ settings: Settings; outdated: number }>("save-settings", { customStyle });
+		const result = await call(ctx, "save-settings", { customStyle });
 		styleInput.value = result.settings.customStyle;
 		const base = result.settings.customStyle ? "Saved. New proposals, imports and rewrites follow your style." : "Saved. Entries use the default rules.";
 		const outdated = result.outdated ? ` ${plural(result.outdated, "saved entry was", "saved entries were")} written in another style; you can rewrite them from the Mistracker library.` : "";
@@ -93,13 +88,13 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 	const runModel = runner(model);
 	const pickerSlot = el(doc, "div", "mt-model-picker");
 	model.actions.append(pickerSlot);
-	const describeModel = (view: Pick<SettingsView, "model" | "modelError">, chosen: boolean) => {
+	const describeModel = (view: ModelChoice, chosen: boolean) => {
 		if (!view.model) throw new Error(view.modelError ?? "No model is available.");
 		return chosen ? `Using ${view.model}.` : `Using ${view.model}, the LearnHarness default.`;
 	};
 	const saveModel = (value: Settings["model"] | null) => runModel(async () => {
-		await ctx.call("save-settings", { model: value });
-		const view = await ctx.call<SettingsView>("get-settings", {});
+		await call(ctx, "save-settings", { model: value });
+		const view = await call(ctx, "get-settings", {});
 		modelPicker?.update({ value: view.settings.model });
 		return describeModel(view, !!view.settings.model);
 	});
@@ -127,7 +122,7 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 			confirmScope = childScope(signal);
 			confirm.replaceChildren();
 			confirm.hidden = true;
-			const scan = await ctx.call<ScanResult>("scan-sessions", {});
+			const scan = await call(ctx, "scan-sessions", {});
 			const busy = scan.busy ? ` ${plural(scan.busy, "session is", "sessions are")} busy right now and ${scan.busy === 1 ? "was" : "were"} skipped.` : "";
 			if (!scan.problems) return `No new problems to import from ${plural(scan.sessions, "practice session", "practice sessions")}.${busy}`;
 			const found = `Found ${plural(scan.problems, "problem", "problems")} to draft in ${plural(scan.sessions, "practice session", "practice sessions")}.${busy}`;
@@ -137,7 +132,7 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 				size: "xs",
 				label: `Draft ${plural(scan.problems, "entry", "entries")}`,
 				onClick: () => runImport(async () => {
-					await ctx.call<{ job: JobStatus }>("start-import", {});
+					await call(ctx, "start-import", {});
 					confirm.hidden = true;
 					await job.load(true);
 					return "";
@@ -150,7 +145,7 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 
 	void (async () => {
 		try {
-			const view = await ctx.call<SettingsView>("get-settings", {});
+			const view = await call(ctx, "get-settings", {});
 			if (signal.aborted) return;
 			styleInput.value = view.settings.customStyle;
 			styleInput.disabled = false;
@@ -165,8 +160,8 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 
 	const data = section("Data", "Export your saved mistakes as Markdown to read or give to an AI, or as JSON to back them up. Importing a JSON export adds the entries you don't have yet and updates ones it has newer edits for.", true);
 	const runData = runner(data);
-	const exportAs = (operation: string, type: string, label: string) => runData(async () => {
-		const file = await ctx.call<ExportFile>(operation, {});
+	const exportAs = (operation: "export-markdown" | "export-json", type: string, label: string) => runData(async () => {
+		const file = await call(ctx, operation, {});
 		if (signal.aborted) return "";
 		download(doc, file, type);
 		return `${label} saved as ${file.filename}.`;
@@ -182,7 +177,7 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 		picker.value = "";
 		if (!file) return;
 		void runData(async () => {
-			const result = await ctx.call<{ added: number; updated: number; skipped: number }>("import-json", { text: await file.text() });
+			const result = await call(ctx, "import-json", { text: await file.text() });
 			const parts = [`Imported ${result.added} new ${result.added === 1 ? "entry" : "entries"}`];
 			if (result.updated) parts.push(`updated ${result.updated} with newer edits`);
 			if (result.skipped) parts.push(`skipped ${result.skipped} you already had`);
@@ -205,7 +200,7 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 		label: "Check for updates",
 		variant: "outline",
 		onClick: () => runUpdate(async () => {
-			const result = await ctx.call<UpdateCheck>("check-update", {});
+			const result = await call(ctx, "check-update", {});
 			if (result.installed) return showInstalled(result.installed);
 			install.hidden = !result.newer;
 			return result.newer ? `Mistracker ${result.latest} is available.` : `You have the latest version (${result.current}).`;
@@ -215,7 +210,7 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 		label: "Update",
 		onClick: () => runUpdate(async () => {
 			updates.status.textContent = "Downloading and installing…";
-			const result = await ctx.call<{ installed: string }>("install-update", {});
+			const result = await call(ctx, "install-update", {});
 			return showInstalled(result.installed);
 		}),
 	});
