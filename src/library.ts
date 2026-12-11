@@ -239,7 +239,7 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		const actions = cell("", "mt-col-actions");
 		const icons = el(doc, "div", "mt-icon-actions");
 		actions.append(icons);
-		if (entry.chatId) button(ctx, icons, signal, { label: "Open session", icon: ICON_OPEN, iconOnly: true, size: "icon-sm", variant: "ghost", title: entry.sessionTitle ? `Open “${entry.sessionTitle}”` : "Open session", onClick: () => ctx.app.openSession(entry.chatId) });
+		if (entry.chatId) button(ctx, icons, signal, { label: "Open session", icon: ICON_OPEN, iconOnly: true, size: "icon-sm", variant: "ghost", title: entry.sessionTitle ? `Open “${entry.sessionTitle}”` : "Open session", onClick: () => ctx.app.openSession(entry.chatId, { toolCallId: entry.toolCallId }) });
 		button(ctx, icons, signal, { label: "Edit", icon: ICON_EDIT, iconOnly: true, size: "icon-sm", variant: "ghost", title: "Edit", onClick: () => openEditor(entry) });
 		button(ctx, icons, signal, { label: "Delete", icon: ICON_DELETE, iconOnly: true, size: "icon-sm", variant: "ghost", title: "Delete", onClick: () => deleteEntry(entry) });
 		row.append(concept, problem, why, avoid, actions);
