@@ -1,5 +1,10 @@
 import type { PluginButtonProps, PluginFrontendContext } from "learnharness-plugin-api";
+import type { OperationInput, OperationName, OperationOutput } from "./contract.ts";
 import { el } from "./form.ts";
+
+export function call<K extends OperationName>(ctx: PluginFrontendContext, name: K, input: OperationInput<K>): Promise<OperationOutput<K>> {
+	return ctx.call<OperationOutput<K>>(name, input);
+}
 
 /** Live refresh hooks for mounted cards and views; fed by onNotification/onResync. */
 export const refreshers = new Set<() => void>();

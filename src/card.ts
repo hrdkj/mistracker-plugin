@@ -1,10 +1,10 @@
 /** Inline transcript card for propose_mistake: Save / Edit / Dismiss. */
 import type { PluginFrontendContext, PluginToolRenderProps } from "learnharness-plugin-api";
-import { pickFields, type Entry } from "./contract.ts";
+import { pickFields, type EntryOperation, type OperationInput, type OperationOutput } from "./contract.ts";
 import { createEntryForm, el, renderFields } from "./form.ts";
-import { button, childScope, errorText, subscribeRefresh } from "./ui-common.ts";
+import { button, call, childScope, errorText, subscribeRefresh } from "./ui-common.ts";
 
-interface ProposalView { entry: Entry | null; subjects: string[] }
+type ProposalView = OperationOutput<"get-proposal">;
 
 function proposalIdOf(tool: PluginToolRenderProps): string | undefined {
 	const output = tool.output as { proposalId?: unknown } | undefined;
@@ -54,12 +54,12 @@ export function mountCard(ctx: PluginFrontendContext, container: HTMLElement, to
 			root.append(el(doc, "p", "mt-muted", "This mistake proposal is no longer available."));
 			return;
 		}
-		const run = async (operation: string, input: unknown) => {
+		const run = async <K extends EntryOperation>(operation: K, input: OperationInput<K>) => {
 			if (busy) return;
 			busy = true;
 			message = "";
 			try {
-				const result = await ctx.call<{ entry: Entry }>(operation, input);
+				const result = await call(ctx, operation, input);
 				if (tool.signal.aborted) return;
 				current = { entry: result.entry, subjects: current?.subjects ?? [] };
 				editing = false;
@@ -121,7 +121,7 @@ export function mountCard(ctx: PluginFrontendContext, container: HTMLElement, to
 
 	const load = async () => {
 		try {
-			const view = await ctx.call<ProposalView>("get-proposal", { id: proposalId });
+			const view = await call(ctx, "get-proposal", { id: proposalId });
 			if (tool.signal.aborted) return;
 			const changed = current?.entry?.status !== view.entry?.status || current?.entry?.updatedAt !== view.entry?.updatedAt;
 			current = view;
