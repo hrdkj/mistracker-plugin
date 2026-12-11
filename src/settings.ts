@@ -3,7 +3,7 @@
 import type { PluginFrontendContext } from "learnharness-plugin-api";
 import { CUSTOM_STYLE_LIMIT, type ExportFile, type ModelChoice, type Settings } from "./contract.ts";
 import { el } from "./form.ts";
-import { mountJobLine } from "./job.ts";
+import { mountJobLine } from "./job-line.ts";
 import { button, call, childScope, errorText, plural } from "./ui-common.ts";
 
 function download(doc: Document, file: ExportFile, type: string): void {

@@ -2,6 +2,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
+import type { PluginBackendContext } from "learnharness-plugin-api";
+import type { Handlers } from "./contract.ts";
 
 export const RELEASES_API = "https://api.github.com/repos/hrdkj/mistracker-plugin/releases/latest";
 const PLUGIN_ID = "mistracker";
@@ -137,4 +139,30 @@ export async function installUpdate(info: UpdateInfo, distDirectory: string, fet
 	if (zip.length > MAX_ZIP_BYTES) throw new Error("The update download is unexpectedly large.");
 	signal?.throwIfAborted();
 	swapDist(distDirectory, distFromZip(zip, info.latest));
+}
+
+export function updateOperations(ctx: Pick<PluginBackendContext, "manifest" | "directory" | "signal">) {
+	/** Version installed by this activation's updater; the running code stays old until restart. */
+	let installedVersion: string | undefined;
+	let checked: UpdateInfo | undefined;
+	let installing = false;
+	return {
+		"check-update": async () => {
+			const current = ctx.manifest.version;
+			if (installedVersion) return { current, installed: installedVersion };
+			checked = await checkForUpdate(current, fetch, ctx.signal);
+			return { current, latest: checked.latest, newer: checked.newer };
+		},
+		"install-update": async () => {
+			if (installedVersion) return { installed: installedVersion };
+			if (!checked?.newer) throw new Error("Check for updates first.");
+			if (installing) throw new Error("An update is already being installed.");
+			const target = checked;
+			installing = true;
+			try { await installUpdate(target, ctx.directory, fetch, ctx.signal); }
+			finally { installing = false; }
+			installedVersion = target.latest;
+			return { installed: installedVersion };
+		},
+	} satisfies Partial<Handlers>;
 }

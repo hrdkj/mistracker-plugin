@@ -2,7 +2,7 @@
 import type { PluginFrontendContext } from "learnharness-plugin-api";
 import { FIELD_LIMITS, pickFields, type Entry, type OperationOutput } from "./contract.ts";
 import { causeChip, createEntryForm, el } from "./form.ts";
-import { mountJobLine } from "./job.ts";
+import { mountJobLine } from "./job-line.ts";
 import { outdatedText, renderReview } from "./review.ts";
 import { entryMatches, searchTerms } from "./search.ts";
 import { button, call, childScope, errorText, plural, subscribeRefresh } from "./ui-common.ts";

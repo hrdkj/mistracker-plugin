@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { checkForUpdate, compareVersions, distFromZip, installUpdate, readZip, swapDist, type Fetch } from "../src/update.ts";
+import { setup } from "./helpers.ts";
 
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), "mistracker-update-"));
 
@@ -92,4 +93,22 @@ test("refuses to update a plugin that is not installed in a dist folder", () => 
 test("reports a release without the zip asset", async () => {
 	const fetcher: Fetch = async () => new Response(JSON.stringify({ tag_name: "v0.4.0", assets: [] }));
 	await assert.rejects(checkForUpdate("0.3.0", fetcher), /has no mistracker-0.4.0.zip/);
+});
+
+test("the settings page checks for an update, installs it once and then asks for a restart", async () => {
+	const { plugin, dist } = installed();
+	fs.rmSync(path.join(plugin, "data", "mistracker.json"));
+	const { call } = setup(path.join(plugin, "data"), { sessions: [] });
+	const original = globalThis.fetch;
+	globalThis.fetch = fakeFetch("0.4.0", releaseZip("0.4.0")) as typeof fetch;
+	try {
+		await assert.rejects(async () => call("install-update"), /Check for updates first/);
+		assert.deepEqual(await call("check-update"), { current: "0.3.0", latest: "0.4.0", newer: true });
+		assert.deepEqual(await call("install-update"), { installed: "0.4.0" });
+		assert.equal(JSON.parse(fs.readFileSync(path.join(dist, "manifest.json"), "utf8")).version, "0.4.0");
+		assert.deepEqual(await call("check-update"), { current: "0.3.0", installed: "0.4.0" }, "no second check until restart");
+		assert.deepEqual(await call("install-update"), { installed: "0.4.0" });
+	} finally {
+		globalThis.fetch = original;
+	}
 });
