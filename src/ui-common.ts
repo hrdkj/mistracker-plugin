@@ -32,10 +32,24 @@ export function childScope(parent: AbortSignal): AbortController {
 	return controller;
 }
 
+/** The host keeps a button clickable while its action runs and draws a disabled state only on
+ * its next render, so a second click would repeat the request. `running` covers that gap. */
 export function button(ctx: PluginFrontendContext, container: HTMLElement, signal: AbortSignal, props: PluginButtonProps): void {
 	const slot = el(container.ownerDocument, "span", "mt-button-slot");
 	container.append(slot);
-	ctx.ui.mountButton(slot, { size: "sm", ...props }, { signal });
+	let running = false;
+	const onClick = async () => {
+		if (running) return;
+		running = true;
+		handle.update({ disabled: true });
+		try {
+			await props.onClick();
+		} finally {
+			running = false;
+			handle.update({ disabled: props.disabled });
+		}
+	};
+	const handle = ctx.ui.mountButton(slot, { size: "sm", ...props, onClick }, { signal });
 }
 
 export function errorText(error: unknown): string {
