@@ -37,8 +37,9 @@ const V1_CAUSES: Record<string, Cause> = { structural: "Misconception", discrimi
 const V1_CUE_CAUSES: Record<string, Cause> = { "New info/detail": "Never learned", "Memory/Formula": "Forgot" };
 
 function causeFromV1(entry: { missClass?: unknown; mistakeType?: unknown }): Cause {
-	if (entry.missClass === "cue") return V1_CUE_CAUSES[entry.mistakeType as string] ?? "Didn't apply";
-	const cause = V1_CAUSES[entry.missClass as string];
+	const own = (map: Record<string, Cause>, key: unknown) => (typeof key === "string" && Object.hasOwn(map, key) ? map[key] : undefined);
+	if (entry.missClass === "cue") return own(V1_CUE_CAUSES, entry.mistakeType) ?? "Didn't apply";
+	const cause = own(V1_CAUSES, entry.missClass);
 	if (!cause) throw new Error(INVALID);
 	return cause;
 }
@@ -105,6 +106,13 @@ export function openStore(directory: string): Store {
 	};
 }
 
+/** Saved entries, newest first. */
+export function savedEntries(state: StoreState): Entry[] {
+	return Object.values(state.entries)
+		.filter(entry => entry.status === "saved")
+		.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
 /** Distinct subject names of saved entries, most used first. */
 export function savedSubjects(state: StoreState): string[] {
 	const counts = new Map<string, number>();
@@ -147,15 +155,19 @@ export function renameSubject(state: StoreState, from: string, to: string, now: 
 	return moved;
 }
 
-/** Remove unsaved entries (pending, dismissed or deleted) last changed more than the
- * retention window ago. Saved entries, and imported drafts still waiting for review, are
- * never pruned. Returns the number removed. */
+/** Is this an unsaved entry (pending, dismissed or deleted) last changed more than the
+ * retention window ago? Saved entries, and imported drafts still waiting for review, never expire. */
+export function isExpired(entry: Entry, now: number): boolean {
+	if (entry.status === "saved" || (entry.status === "pending" && entry.origin === "import")) return false;
+	const changed = Date.parse(entry.updatedAt);
+	return !Number.isNaN(changed) && now - changed > UNDO_RETENTION_MS;
+}
+
+/** Remove expired entries. Returns the number removed. */
 export function pruneEntries(state: StoreState, now: number): number {
 	let removed = 0;
 	for (const [id, entry] of Object.entries(state.entries)) {
-		if (entry.status === "saved" || (entry.status === "pending" && entry.origin === "import")) continue;
-		const changed = Date.parse(entry.updatedAt);
-		if (Number.isNaN(changed) || now - changed <= UNDO_RETENTION_MS) continue;
+		if (!isExpired(entry, now)) continue;
 		delete state.entries[id];
 		removed++;
 	}

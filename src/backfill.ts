@@ -175,7 +175,7 @@ export function findMissedProblems(session: SessionRecord): MissedProblem[] {
 	for (const conclusion of conclusions(list, results)) {
 		if (conclusion.args.outcome === "dismissed") continue;
 		const missClass = conclusion.args.missClass;
-		const causes = typeof missClass === "string" ? MISS_CLASS_CAUSES[missClass] : undefined;
+		const causes = typeof missClass === "string" && Object.hasOwn(MISS_CLASS_CAUSES, missClass) ? MISS_CLASS_CAUSES[missClass] : undefined;
 		if (!causes || agentProposed(list, conclusion.index, results)) continue;
 		const context = contextOf(session, list, results, conclusion);
 		if (context) found.push({ ...context, key: problemKey(session.id, conclusion.callId), missClass: missClass as string, causes });

@@ -27,15 +27,18 @@ function state(...entries: Entry[]): StoreState {
 	return { version: 2, revision: 0, entries: Object.fromEntries(entries.map(e => [e.id, e])), settings: { customStyle: "" }, imports: {} };
 }
 
+/** A valid entry id, as the plugin makes them. */
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
 const roundTrip = (s: StoreState) => parseJsonExport(JSON.stringify(exportJson(s)));
 
 test("import keeps each entry's own updatedAt", () => {
-	const [imported] = roundTrip(state(entry("a", { updatedAt: "2026-03-01T00:00:00.000Z" })));
+	const [imported] = roundTrip(state(entry(uuid(1), { updatedAt: "2026-03-01T00:00:00.000Z" })));
 	assert.equal(imported!.updatedAt, "2026-03-01T00:00:00.000Z");
 });
 
 test("import falls back to createdAt when updatedAt is missing or invalid", () => {
-	const raw = { format: "mistracker-export", version: 1, entries: [{ ...entry("a"), updatedAt: "nope" }] };
+	const raw = { format: "mistracker-export", version: 1, entries: [{ ...entry(uuid(1)), updatedAt: "nope" }] };
 	assert.equal(parseJsonExport(JSON.stringify(raw))[0]!.updatedAt, "2026-01-01T00:00:00.000Z");
 });
 
@@ -87,10 +90,14 @@ test("Markdown export is one file, subjects by entry count, problem only when pr
 	assert.ok(markdown.endsWith("\n"));
 });
 
-test("parse rejects missing and repeated ids", () => {
+test("parse rejects missing, invalid and repeated ids", () => {
 	const wrap = (entries: unknown[]) => JSON.stringify({ format: "mistracker-export", version: 1, entries });
-	assert.throws(() => parseJsonExport(wrap([{ ...entry("a"), id: "" }])), /Entry 1 has no id/);
-	assert.throws(() => parseJsonExport(wrap([entry("a"), entry("a")])), /Entry 2 repeats an id/);
+	assert.throws(() => parseJsonExport(wrap([{ ...entry(uuid(1)), id: "" }])), /Entry 1 has no id/);
+	assert.throws(() => parseJsonExport(wrap([entry(uuid(1)), entry(uuid(1))])), /Entry 2 repeats an id/);
+	for (const id of ["__proto__", "constructor", "hasOwnProperty", "a"]) {
+		assert.throws(() => parseJsonExport(wrap([entry(uuid(1)), entry(id)])), { message: "Entry 2 has an invalid id. Nothing was imported." });
+	}
+	assert.equal(parseJsonExport(wrap([entry(uuid(1).toUpperCase())])).length, 1);
 	assert.throws(() => parseJsonExport(wrap([null])), /Entry 1 has no id/);
 	assert.throws(() => parseJsonExport("null"), /not a Mistracker JSON export/);
 });

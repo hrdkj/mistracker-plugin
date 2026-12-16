@@ -1,6 +1,7 @@
 /** Export saved entries as Markdown or JSON, and import a JSON export. */
+import { problemKey } from "./backfill.ts";
 import { validateFields, type Entry } from "./contract.ts";
-import { savedSubjects, type StoreState } from "./store.ts";
+import { savedEntries, savedSubjects, type StoreState } from "./store.ts";
 
 export const EXPORT_FORMAT = "mistracker-export";
 export const EXPORT_VERSION = 1;
@@ -10,12 +11,6 @@ export interface JsonExport {
 	version: typeof EXPORT_VERSION;
 	exportedAt: string;
 	entries: Entry[];
-}
-
-function savedEntries(state: StoreState): Entry[] {
-	return Object.values(state.entries)
-		.filter(entry => entry.status === "saved")
-		.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 const day = (iso: string) => iso.slice(0, 10);
@@ -45,6 +40,9 @@ export function exportJson(state: StoreState, now = new Date()): JsonExport {
 	return { format: EXPORT_FORMAT, version: EXPORT_VERSION, exportedAt: now.toISOString(), entries };
 }
 
+/** Entry ids are random UUIDs (crypto.randomUUID); anything else, such as "__proto__", is refused. */
+const ENTRY_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const INVALID = "That file is not a Mistracker JSON export. Nothing was imported.";
 
 function text(value: unknown, fallback = ""): string {
@@ -68,6 +66,7 @@ export function parseJsonExport(raw: string, now = new Date()): Entry[] {
 		const input = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
 		const id = input.id;
 		if (typeof id !== "string" || !id.trim()) throw new Error(`Entry ${index + 1} has no id. Nothing was imported.`);
+		if (!ENTRY_ID.test(id)) throw new Error(`Entry ${index + 1} has an invalid id. Nothing was imported.`);
 		if (seen.has(id)) throw new Error(`Entry ${index + 1} repeats an id. Nothing was imported.`);
 		seen.add(id);
 		let fields;
@@ -92,12 +91,18 @@ export function parseJsonExport(raw: string, now = new Date()): Entry[] {
 
 /** Merge imported entries into the library. A new entry is added; a pending, dismissed or
  * deleted entry with the same id is replaced by the saved import; a saved entry is replaced
- * only when the import was edited more recently. Returns how many were added, updated and skipped. */
-export function addImported(state: StoreState, entries: Entry[]): { added: number; updated: number; skipped: number } {
+ * only when the import was edited more recently. An entry drafted from a past session also
+ * marks its problem as handled, so **Find problems** does not draft (and pay for) it again.
+ * Returns how many were added, updated and skipped. */
+export function addImported(state: StoreState, entries: Entry[], now = new Date()): { added: number; updated: number; skipped: number } {
 	let added = 0;
 	let updated = 0;
 	for (const entry of entries) {
-		const existing = state.entries[entry.id];
+		if (entry.origin === "import" && entry.chatId && entry.toolCallId) {
+			const key = problemKey(entry.chatId, entry.toolCallId);
+			if (!Object.hasOwn(state.imports, key)) state.imports[key] = { at: now.toISOString(), entryId: entry.id };
+		}
+		const existing = Object.hasOwn(state.entries, entry.id) ? state.entries[entry.id] : undefined;
 		if (existing?.status === "saved") {
 			if (!(Date.parse(entry.updatedAt) > Date.parse(existing.updatedAt))) continue;
 			updated++;

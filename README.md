@@ -100,7 +100,9 @@ written in. When a release changes the rules, or you change your style, the libr
 current and suggested text side by side under **To review**: **Accept** it, **Edit** it
 first, or **Keep current**. Rewrites change the concept, why and how to avoid; the subject
 and cause stay as they are. The model reads the original session when it is still there, so
-the facts stay right.
+the facts stay right. If you edit an entry's concept, why or how to avoid while its suggestion
+waits, the suggestion is dropped so it can't replace your edit; the next **Suggest N
+rewrites** offers the entry again.
 
 ## Export and import
 
@@ -113,6 +115,8 @@ saved entry:
 
 **Import JSON** reads a JSON export back in. New entries are added. An entry you already have is
 replaced only if the export's copy was edited more recently; otherwise it is skipped.
+Problems whose entries came from **Find problems** stay drafted, so restoring a backup
+doesn't draft them again.
 
 ## Install
 

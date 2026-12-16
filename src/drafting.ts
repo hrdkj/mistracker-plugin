@@ -1,7 +1,7 @@
 /** Background model tasks that write entries: drafting one from a past practice problem,
  * and rewriting a saved one in the current writing style. */
 import type { PluginBackendContext } from "learnharness-plugin-api";
-import { CAUSES, validateFields, type Cause, type Entry, type EntryFields, type RewriteFields } from "./contract.ts";
+import { validateField, validateFields, type Cause, type Entry, type EntryFields, type RewriteFields } from "./contract.ts";
 import type { ProblemContext } from "./backfill.ts";
 import { WHEN_RULES, WRITING_RULES, customStyleSection } from "./instructions.ts";
 import { ENTRY_PARAMETERS } from "./tool.ts";
@@ -64,15 +64,19 @@ export function checkDraft(result: unknown, input: DraftInput): EntryFields | nu
 	if (entry === null) return null;
 	const fields = validateFields(entry);
 	if (!input.causes.includes(fields.cause)) {
-		throw new Error(`cause must be ${input.causes.length > 1 ? "one of " : ""}${input.causes.map(cause => `"${cause}"`).join(", ")} for this problem's miss class.`);
+		throw new Error(`Cause must be ${input.causes.length > 1 ? "one of " : ""}${input.causes.map(cause => `"${cause}"`).join(", ")} for this problem's miss class.`);
 	}
 	return fields;
 }
 
 /** Check a rewrite result; throws feedback the model can act on. Returns trimmed fields. */
 export function checkRewrite(result: unknown): RewriteFields {
-	const { concept, whyHappened, howToAvoid } = validateFields({ subject: "-", cause: CAUSES[0], ...(result as object) });
-	return { concept, whyHappened, howToAvoid };
+	const input = (result && typeof result === "object" ? result : {}) as Record<string, unknown>;
+	return {
+		concept: validateField("concept", input.concept),
+		whyHappened: validateField("whyHappened", input.whyHappened),
+		howToAvoid: validateField("howToAvoid", input.howToAvoid),
+	};
 }
 
 export const draftWorker: WorkerDefinition = {

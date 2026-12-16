@@ -123,32 +123,43 @@ export const FIELD_LIMITS: Record<Exclude<keyof EntryFields, "cause">, number> =
 	howToAvoid: 2000,
 };
 
+/** Each field's name as the learner sees it in the entry form; error messages use these. */
+export const FIELD_LABELS: Record<keyof EntryFields, string> = {
+	subject: "Subject",
+	concept: "Concept",
+	cause: "Cause",
+	whyHappened: "Why it happened",
+	howToAvoid: "How to avoid",
+};
+
 const TEXT_FIELDS = Object.keys(FIELD_LIMITS) as (keyof typeof FIELD_LIMITS)[];
+
+/** Validate one field; returns its trimmed value or throws a readable error. */
+export function validateField<K extends keyof EntryFields>(key: K, value: unknown): EntryFields[K] {
+	const label = FIELD_LABELS[key];
+	if (key === "cause") {
+		if (!CAUSES.includes(value as Cause)) throw new Error(`${label} must be one of: ${CAUSES.join(", ")}.`);
+		return value as EntryFields[K];
+	}
+	const limit = FIELD_LIMITS[key as keyof typeof FIELD_LIMITS];
+	if (typeof value !== "string" || !value.trim()) throw new Error(`${label} is required.`);
+	const text = value.trim();
+	if (text.length > limit) throw new Error(`${label} must be at most ${limit} characters.`);
+	return text as EntryFields[K];
+}
 
 /** Validate a complete set of fields; returns trimmed values or throws a readable error. */
 export function validateFields(value: unknown): EntryFields {
 	if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Entry fields must be an object.");
 	const input = value as Record<string, unknown>;
 	const out: Partial<EntryFields> = {};
-	for (const key of TEXT_FIELDS) {
-		const raw = input[key];
-		if (typeof raw !== "string" || !raw.trim()) throw new Error(`${key} is required.`);
-		const text = raw.trim();
-		if (text.length > FIELD_LIMITS[key]) throw new Error(`${key} must be at most ${FIELD_LIMITS[key]} characters.`);
-		out[key] = text;
-	}
-	if (!CAUSES.includes(input.cause as Cause)) throw new Error(`cause must be one of: ${CAUSES.join(", ")}.`);
-	out.cause = input.cause as Cause;
+	for (const key of TEXT_FIELDS) out[key] = validateField(key, input[key]);
+	out.cause = validateField("cause", input.cause);
 	return out as EntryFields;
 }
 
 /** Validate a subject name on its own (for renaming a whole subject). */
-export function validateSubject(value: unknown): string {
-	if (typeof value !== "string" || !value.trim()) throw new Error("Subject is required.");
-	const subject = value.trim();
-	if (subject.length > FIELD_LIMITS.subject) throw new Error(`Subject must be at most ${FIELD_LIMITS.subject} characters.`);
-	return subject;
-}
+export const validateSubject = (value: unknown): string => validateField("subject", value);
 
 /** Validate a partial edit merged onto existing fields. */
 export function mergeFields(current: EntryFields, edits: unknown): EntryFields {

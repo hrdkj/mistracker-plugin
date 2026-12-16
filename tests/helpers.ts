@@ -27,7 +27,7 @@ export const practiceSession = {
 	],
 };
 
-export interface FakeSession { id: string; title: string; kind: string; messages: unknown[]; busy?: boolean }
+export interface FakeSession { id: string; title: string; kind: string; messages: unknown[]; busy?: boolean; updatedAt?: string }
 
 export interface HostOptions {
 	sessions?: FakeSession[];
@@ -51,6 +51,8 @@ export function setup(dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "mis
 	const sessions = options.sessions ?? [practiceSession as FakeSession];
 	const handlers = new Map<string, (input: unknown) => unknown>();
 	const emitted: string[] = [];
+	/** Ids passed to getSession, in order. */
+	const reads: string[] = [];
 	const registrations: { instructions: { agents: string[]; text: string }[]; tools: { agents: string[]; create: (c: unknown) => any[] }[] } = { instructions: [], tools: [] };
 	const definitions = new Map<string, any>();
 	const tasks = new Map<string, { definitionId: string; options: any }>();
@@ -86,8 +88,11 @@ export function setup(dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "mis
 		signal: controller.signal,
 		cleanup: () => {},
 		learning: {
-			getSession: (id: string) => sessions.find(session => session.id === id) ?? null,
-			listSessions: () => sessions.map(session => ({ id: session.id, title: session.title, kind: session.kind, busy: !!session.busy, compacting: false })),
+			getSession: (id: string) => { reads.push(id); return sessions.find(session => session.id === id) ?? null; },
+			listSessions: () => sessions.map(session => ({
+				id: session.id, title: session.title, kind: session.kind, busy: !!session.busy, compacting: false,
+				updatedAt: session.updatedAt ?? "2026-01-01T00:00:00.000Z", messageCount: session.messages.length,
+			})),
 		},
 		inference: { catalog: async () => options.catalog ?? defaultCatalog },
 		workers,
@@ -107,5 +112,5 @@ export function setup(dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "mis
 		while ((await call("get-job")).job?.running) await new Promise(resolve => setImmediate(resolve));
 		return (await call("get-job")).job;
 	};
-	return { dataDirectory, call, tool, emitted, registrations, started, cancelled, jobDone };
+	return { dataDirectory, call, tool, emitted, registrations, started, cancelled, jobDone, reads };
 }

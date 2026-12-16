@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DRAFT_WORKER, REWRITE_WORKER } from "../src/drafting.ts";
+import { DRAFT_WORKER, REWRITE_WORKER, checkRewrite } from "../src/drafting.ts";
 import { STORE_FILE, styleKey } from "../src/store.ts";
 import { fields, setup, type FakeSession } from "./helpers.ts";
 
@@ -95,7 +96,7 @@ test("a failed draft is not recorded, so the next import retries it", async () =
 	await call("start-import");
 	const job = await jobDone();
 	assert.equal(job.failed, 1);
-	assert.match(job.error, /cause must be "Misconception"/);
+	assert.match(job.error, /Cause must be "Misconception"/);
 	assert.equal((await call("scan-sessions")).problems, 1);
 });
 
@@ -132,16 +133,17 @@ test("entries from older writing rules get rewrites to review; accepting applies
 	const { call, tool, started, jobDone } = host();
 	const current = (await tool("s1").execute("live", fields)).details.proposalId;
 	await call("save-proposal", { id: current });
-	const legacy = { ...fields, id: "legacy", chatId: "s1", toolCallId: "m3", problemStatement: "Q3", createdAt: "2026-01-01T00:00:00.000Z" };
-	await call("import-json", { text: JSON.stringify({ format: "mistracker-export", version: 1, entries: [legacy, { ...legacy, id: "legacy2", toolCallId: "nowhere" }] }) });
+	const legacy = { ...fields, id: randomUUID(), chatId: "s1", toolCallId: "m3", problemStatement: "Q3", createdAt: "2026-01-01T00:00:00.000Z" };
+	const legacy2 = { ...legacy, id: randomUUID(), toolCallId: "nowhere" };
+	await call("import-json", { text: JSON.stringify({ format: "mistracker-export", version: 1, entries: [legacy, legacy2] }) });
 	assert.equal((await call("list-entries")).outdated, 2, "entries without a style predate this format; the agent's new one is current");
 
 	await call("start-rewrite");
 	const job = await jobDone();
 	assert.deepEqual([job.kind, job.total, job.written], ["rewrite", 2, 2]);
 	const prompts = Object.fromEntries(started.map(task => [task.options.input.entryId, task.options.prompt]));
-	assert.match(prompts.legacy!, /## Entry to rewrite[\s\S]*Concept: Conditional probability direction[\s\S]*## Transcript of the problem[\s\S]*Tutor posed the problem:\nQ3/, "a proposal's transcript is found through its propose_mistake call");
-	assert.match(prompts.legacy2!, /## Problem\nQ3/, "without a transcript the stored problem is used");
+	assert.match(prompts[legacy.id]!, /## Entry to rewrite[\s\S]*Concept: Conditional probability direction[\s\S]*## Transcript of the problem[\s\S]*Tutor posed the problem:\nQ3/, "a proposal's transcript is found through its propose_mistake call");
+	assert.match(prompts[legacy2.id]!, /## Problem\nQ3/, "without a transcript the stored problem is used");
 	assert.ok(started.every(task => task.definitionId === REWRITE_WORKER));
 
 	let list = await call("list-entries");
@@ -150,13 +152,13 @@ test("entries from older writing rules get rewrites to review; accepting applies
 	const exported = (await call("export-json")).content;
 	assert.doesNotMatch(exported, /"rewrite"/, "suggested rewrites are not exported");
 
-	const accepted = await call("accept-rewrite", { id: "legacy", edits: { howToAvoid: "My own fix." } });
+	const accepted = await call("accept-rewrite", { id: legacy.id, edits: { howToAvoid: "My own fix." } });
 	assert.deepEqual([accepted.entry.concept, accepted.entry.howToAvoid, accepted.entry.style, accepted.entry.rewrite], ["Rewritten concept", "My own fix.", styleKey(""), undefined]);
-	const kept = await call("dismiss-rewrite", { id: "legacy2" });
+	const kept = await call("dismiss-rewrite", { id: legacy2.id });
 	assert.deepEqual([kept.entry.concept, kept.entry.style, kept.entry.rewrite], [fields.concept, styleKey(""), undefined]);
 	list = await call("list-entries");
 	assert.deepEqual([list.outdated, list.review.length], [0, 0]);
-	await assert.rejects(async () => call("accept-rewrite", { id: "legacy" }), /no suggested rewrite/);
+	await assert.rejects(async () => call("accept-rewrite", { id: legacy.id }), /no suggested rewrite/);
 });
 
 test("drafting needs an available model and never falls back silently", async () => {
@@ -225,4 +227,115 @@ test("cancel stops the running task and starts no more", async () => {
 	assert.equal(done.cancelled, true);
 	assert.equal(started.length, 1, "the second problem of the session never starts");
 	assert.deepEqual(await call("cancel-job"), { job: done }, "cancelling a finished job changes nothing");
+});
+
+test("a rewrite is checked field by field, without a subject or cause", () => {
+	const rewrite = { concept: " Concept ", whyHappened: "Why.", howToAvoid: "How." };
+	assert.deepEqual(checkRewrite(rewrite), { concept: "Concept", whyHappened: "Why.", howToAvoid: "How." });
+	assert.throws(() => checkRewrite({ ...rewrite, whyHappened: " " }), { message: "Why it happened is required." });
+	assert.throws(() => checkRewrite(null), { message: "Concept is required." });
+});
+
+test("restoring a JSON backup on a fresh data folder does not draft its imported entries again", async () => {
+	const source = host();
+	await source.call("start-import");
+	await source.jobDone();
+	const [draft] = (await source.call("list-entries")).review;
+	await source.call("save-proposal", { id: draft.id });
+	const backup = (await source.call("export-json")).content;
+
+	const target = host();
+	assert.equal((await target.call("scan-sessions")).problems, 2);
+	await target.call("import-json", { text: backup });
+	assert.equal((await target.call("scan-sessions")).problems, 1, "only the problem without an entry is offered");
+	const stored = JSON.parse(fs.readFileSync(path.join(target.dataDirectory, STORE_FILE), "utf8"));
+	assert.equal(stored.imports["s1:c1"].entryId, draft.id);
+});
+
+test("scan skips a problem that already has an entry, even with no import record", async () => {
+	const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "mistracker-test-"));
+	const now = new Date().toISOString();
+	const entry = { ...fields, id: "restored", status: "saved", origin: "import", chatId: "s1", sessionTitle: "", problemStatement: "", toolCallId: "c1", createdAt: now, updatedAt: now };
+	fs.writeFileSync(path.join(dataDirectory, STORE_FILE), JSON.stringify({ version: 2, revision: 1, entries: { restored: entry } }));
+	const { call } = host({ sessions: [practice] });
+	const restored = setup(dataDirectory, { sessions: [practice] });
+	assert.equal((await call("scan-sessions")).problems, 2);
+	assert.equal((await restored.call("scan-sessions")).problems, 1);
+});
+
+const legacyEntry = (extra: object = {}) => ({ ...fields, id: randomUUID(), chatId: "s1", toolCallId: "nowhere", problemStatement: "Q", createdAt: "2026-01-01T00:00:00.000Z", ...extra });
+const backup = (...entries: object[]) => JSON.stringify({ format: "mistracker-export", version: 1, entries });
+
+test("a rewrite is dropped when the learner edits the entry while the model writes it", async () => {
+	const entry = legacyEntry();
+	const target = host({
+		respond: async () => {
+			await target.call("update-entry", { id: entry.id, edits: { howToAvoid: "My later fix." } });
+			return { concept: "Rewritten concept", whyHappened: "I did X because I assumed Y.", howToAvoid: "When Z, do W." };
+		},
+	});
+	await target.call("import-json", { text: backup(entry) });
+	await target.call("start-rewrite");
+	const job = await target.jobDone();
+	assert.deepEqual([job.total, job.written, job.failed], [1, 0, 0]);
+	const list = await target.call("list-entries");
+	assert.deepEqual([list.entries[0].howToAvoid, list.entries[0].rewrite, list.outdated], ["My later fix.", undefined, 1], "the edit stays and the entry is offered again");
+});
+
+test("a rewrite prompt shows the entry as it is when its task starts", async () => {
+	const entries = [0, 1, 2, 3].map(index => legacyEntry({ concept: `Concept ${index}` }));
+	const target = host({
+		respond: (_definition, task) => {
+			if (task.input.entryId === entries[0]!.id) void target.call("update-entry", { id: entries[3]!.id, edits: { concept: "Edited before its turn" } });
+			return { concept: "Rewritten concept", whyHappened: "I did X because I assumed Y.", howToAvoid: "When Z, do W." };
+		},
+	});
+	await target.call("import-json", { text: backup(...entries) });
+	await target.call("start-rewrite");
+	assert.equal((await target.jobDone()).written, 4);
+	const prompt = target.started.find(task => task.options.input.entryId === entries[3]!.id)!.options.prompt as string;
+	assert.match(prompt, /Concept: Edited before its turn/);
+});
+
+test("editing an entry's text drops its waiting rewrite; other edits keep it", async () => {
+	const entry = legacyEntry();
+	const { call, jobDone } = host();
+	await call("import-json", { text: backup(entry) });
+	await call("start-rewrite");
+	await jobDone();
+	const renamed = await call("update-entry", { id: entry.id, edits: { subject: "Probability", concept: fields.concept } });
+	assert.equal(renamed.entry.rewrite?.concept, "Rewritten concept", "a new subject, or unchanged text, keeps the suggestion");
+	const edited = await call("update-entry", { id: entry.id, edits: { whyHappened: "My own words." } });
+	assert.equal(edited.entry.rewrite, undefined);
+	await assert.rejects(async () => call("accept-rewrite", { id: entry.id }), /no suggested rewrite/);
+	assert.equal((await call("list-entries")).outdated, 1);
+});
+
+test("a scan reads only sessions that changed since the last scan", async () => {
+	const session: FakeSession = { ...practice, messages: [...practice.messages] };
+	const other: FakeSession = { ...practice, id: "s4", title: "Other", updatedAt: "2026-02-01T00:00:00.000Z" };
+	const { call, reads, jobDone } = host({ sessions: [session, other] });
+	assert.equal((await call("scan-sessions")).problems, 4);
+	assert.deepEqual(reads, ["s1", "s4"]);
+
+	reads.length = 0;
+	assert.equal((await call("scan-sessions")).problems, 4);
+	assert.deepEqual(reads, [], "unchanged sessions are not read again");
+
+	session.messages.push(...pose("q7", "Q7"), ...conclude("c7", { outcome: "movedOn", missClass: "execution" }));
+	other.updatedAt = "2026-03-01T00:00:00.000Z";
+	assert.equal((await call("scan-sessions")).problems, 5);
+	assert.deepEqual(reads.sort(), ["s1", "s4"], "a new message count or updatedAt reads the session again");
+
+	reads.length = 0;
+	await call("start-import");
+	await jobDone();
+	assert.deepEqual(reads, [], "an import reuses the scan");
+});
+
+test("a scan of many sessions finds every problem", async () => {
+	const many = Array.from({ length: 25 }, (_, index) => ({ ...practice, id: `m${index}` }));
+	const { call, reads } = host({ sessions: many });
+	assert.equal((await call("scan-sessions")).problems, 50);
+	assert.equal(reads.length, 25);
 });
