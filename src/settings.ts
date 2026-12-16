@@ -200,6 +200,8 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 		label: "Check for updates",
 		variant: "outline",
 		onClick: () => runUpdate(async () => {
+			// A failed check leaves nothing to install, so don't keep offering the last one.
+			install.hidden = true;
 			const result = await call(ctx, "check-update", {});
 			if (result.installed) return showInstalled(result.installed);
 			install.hidden = !result.newer;
