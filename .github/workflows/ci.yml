@@ -16,6 +16,24 @@ jobs:
         with:
           path: mistracker
           persist-credentials: false
+      - name: Check manifest.json and package.json have the same version
+        working-directory: mistracker
+        run: |
+          manifest=$(node -p 'require("./manifest.json").version')
+          package=$(node -p 'require("./package.json").version')
+          if [ "$manifest" != "$package" ]; then
+            echo "::error::manifest.json ($manifest) and package.json ($package) have different versions."
+            exit 1
+          fi
+      - name: Check the pinned LearnHarness tag matches minAppVersion
+        working-directory: mistracker
+        run: |
+          min=$(node -p 'require("./manifest.json").minAppVersion')
+          pinned=$(grep -oP 'default: [0-9a-f]{40} # v\K\d+\.\d+\.\d+$' .github/actions/setup/action.yml || true)
+          if [ "$pinned" != "$min" ]; then
+            echo "::error::learnharness-ref in .github/actions/setup/action.yml is for v${pinned:-?}, but minAppVersion is $min. See AGENTS.md rule 6."
+            exit 1
+          fi
       - uses: ./mistracker/.github/actions/setup
       - name: Typecheck
         working-directory: mistracker
@@ -23,6 +41,9 @@ jobs:
       - name: Test
         working-directory: mistracker
         run: npm test
-      - name: Build
+      - name: Build and package
         working-directory: mistracker
-        run: npm run build
+        run: npm run package
+      - name: Verify the release zip
+        working-directory: mistracker
+        run: npm run verify-zip
