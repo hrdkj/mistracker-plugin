@@ -23,6 +23,8 @@ export interface UpdateInfo {
 	sha256?: string;
 	/** Byte size of the asset as GitHub lists it. */
 	size?: number;
+	/** LearnHarness version the release notes ask for, when it is above the floor. */
+	requiresAppVersion?: string;
 }
 
 export interface UpdateOptions {
@@ -30,7 +32,17 @@ export interface UpdateOptions {
 	 * newest LearnHarness requirement known to be met; a release needing more could fail to load
 	 * after restart and take the updater with it. */
 	floor: string;
+	/** The LearnHarness version the learner confirmed they have; a release needing more than
+	 * the floor installs only when this equals its minAppVersion. */
+	acceptAppVersion?: string;
 	signal?: AbortSignal;
+}
+
+/** A release needs a newer LearnHarness than the floor, and the learner hasn't confirmed they have it. */
+export class HostRequirementError extends Error {
+	constructor(readonly version: string, readonly required: string) {
+		super(`Mistracker ${version} needs LearnHarness ${required} or newer. Check which LearnHarness you have and confirm before you install.`);
+	}
 }
 
 export type Fetch = (url: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<Response>;
@@ -43,10 +55,13 @@ export function compareVersions(a: string, b: string): number {
 	return 0;
 }
 
-/** Refuse a release whose minAppVersion is above the floor this copy knows the host meets. */
-export function checkHostRequirement(version: string, required: string, floor: string): void {
-	if (compareVersions(required, floor) <= 0) return;
-	throw new Error(`Mistracker ${version} needs LearnHarness ${required} or newer. Mistracker can't tell which LearnHarness you have, so it won't install this update itself. Update LearnHarness if you need to, then install Mistracker ${version} by hand from its release page.`);
+export const isVersion = (value: unknown): value is string => typeof value === "string" && VERSION_PATTERN.test(value);
+
+/** Refuse a release whose minAppVersion is above the floor this copy knows the host meets,
+ * unless the learner confirmed exactly that requirement. */
+export function checkHostRequirement(version: string, required: string, floor: string, accepted?: string): void {
+	if (compareVersions(required, floor) <= 0 || accepted === required) return;
+	throw new HostRequirementError(version, required);
 }
 
 export async function checkForUpdate(current: string, fetcher: Fetch, options: UpdateOptions): Promise<UpdateInfo> {
@@ -63,10 +78,10 @@ export async function checkForUpdate(current: string, fetcher: Fetch, options: U
 	if (typeof asset?.size === "number" && Number.isSafeInteger(asset.size) && asset.size >= 0) info.size = asset.size;
 	if (!info.newer) return info;
 	if (info.size !== undefined && info.size > MAX_ZIP_BYTES) throw new Error("The update download is unexpectedly large.");
-	// Release notes open with "Requires LearnHarness X or newer.", which warns before anything is
-	// downloaded. The manifest inside the zip is still checked before installing.
+	// Release notes open with "Requires LearnHarness X or newer.", so the learner can confirm
+	// before anything is downloaded. The manifest inside the zip is still checked before installing.
 	const required = typeof release.body === "string" ? /Requires LearnHarness \**v?(\d+\.\d+\.\d+)\** or newer/i.exec(release.body)?.[1] : undefined;
-	if (required) checkHostRequirement(latest, required, options.floor);
+	if (required && compareVersions(required, options.floor) > 0) info.requiresAppVersion = required;
 	return info;
 }
 
@@ -118,8 +133,8 @@ function inflate(raw: Buffer, size: number): Buffer | undefined {
 }
 
 /** The release's mistracker/dist/ files, keyed by path inside dist/; checks the manifest.
- * floor is the newest minAppVersion known to run (see UpdateOptions). */
-export function distFromZip(zip: Buffer, expectedVersion: string, floor: string): Map<string, Buffer> {
+ * floor and accepted are as in UpdateOptions. */
+export function distFromZip(zip: Buffer, expectedVersion: string, floor: string, accepted?: string): Map<string, Buffer> {
 	const prefix = `${PLUGIN_ID}/dist/`;
 	const dist = new Map<string, Buffer>();
 	for (const [name, data] of readZip(zip)) {
@@ -131,8 +146,8 @@ export function distFromZip(zip: Buffer, expectedVersion: string, floor: string)
 	const manifest = JSON.parse(manifestData.toString("utf8")) as Record<string, unknown>;
 	if (manifest.id !== PLUGIN_ID) throw new Error("The update is not a Mistracker package.");
 	if (manifest.version !== expectedVersion) throw new Error(`The update says it is ${String(manifest.version)}, not ${expectedVersion}.`);
-	if (typeof manifest.minAppVersion !== "string" || !VERSION_PATTERN.test(manifest.minAppVersion)) throw new Error("The update doesn't say which LearnHarness it needs.");
-	checkHostRequirement(expectedVersion, manifest.minAppVersion, floor);
+	if (!isVersion(manifest.minAppVersion)) throw new Error("The update doesn't say which LearnHarness it needs.");
+	checkHostRequirement(expectedVersion, manifest.minAppVersion, floor, accepted);
 	for (const key of ["main", "backend", "styles"]) {
 		const file = manifest[key];
 		if (typeof file === "string" && !dist.has(file)) throw new Error(`The update is missing ${file}.`);
@@ -203,7 +218,7 @@ export async function installUpdate(info: UpdateInfo, distDirectory: string, fet
 	signal?.throwIfAborted();
 	if (info.size !== undefined && zip.length !== info.size) throw new Error("The update download is incomplete. Try again.");
 	if (info.sha256 && crypto.createHash("sha256").update(zip).digest("hex") !== info.sha256) throw new Error("The downloaded update doesn't match the release's checksum, so it was not installed.");
-	swapDist(distDirectory, distFromZip(zip, info.latest, options.floor));
+	swapDist(distDirectory, distFromZip(zip, info.latest, options.floor, options.acceptAppVersion));
 }
 
 export function updateOperations(ctx: Pick<PluginBackendContext, "manifest" | "directory" | "signal">) {
@@ -217,16 +232,26 @@ export function updateOperations(ctx: Pick<PluginBackendContext, "manifest" | "d
 			if (installedVersion) return { current, installed: installedVersion };
 			checked = undefined;
 			checked = await checkForUpdate(current, fetch, { floor: ctx.manifest.minAppVersion, signal: ctx.signal });
-			return { current, latest: checked.latest, newer: checked.newer };
+			const { latest, newer, requiresAppVersion } = checked;
+			return newer && requiresAppVersion ? { current, latest, newer, requiresAppVersion } : { current, latest, newer };
 		},
-		"install-update": async () => {
+		"install-update": async input => {
 			if (installedVersion) return { installed: installedVersion };
+			const accepted = input.acceptAppVersion;
+			if (accepted !== undefined && !isVersion(accepted)) throw new Error("The confirmed LearnHarness version is not a version number.");
 			if (!checked?.newer) throw new Error("Check for updates first.");
 			if (installing) throw new Error("An update is already being installed.");
 			const target = checked;
+			// The release notes already asked for confirmation, so don't download without it.
+			if (target.requiresAppVersion && accepted !== target.requiresAppVersion) return { requiresAppVersion: target.requiresAppVersion };
 			installing = true;
-			try { await installUpdate(target, ctx.directory, fetch, { floor: ctx.manifest.minAppVersion, signal: ctx.signal }); }
-			finally { installing = false; }
+			try { await installUpdate(target, ctx.directory, fetch, { floor: ctx.manifest.minAppVersion, acceptAppVersion: accepted, signal: ctx.signal }); }
+			catch (error) {
+				// The zip can ask for more than its notes said; ask again for what it really needs.
+				if (!(error instanceof HostRequirementError)) throw error;
+				target.requiresAppVersion = error.required;
+				return { requiresAppVersion: error.required };
+			} finally { installing = false; }
 			installedVersion = target.latest;
 			return { installed: installedVersion };
 		},

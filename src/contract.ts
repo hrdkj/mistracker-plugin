@@ -225,9 +225,12 @@ export interface Operations {
 	"cancel-job": { input: NoInput; output: JobResult };
 	"accept-rewrite": { input: { id: string; edits?: Partial<EntryFields> }; output: EntryResult };
 	"dismiss-rewrite": { input: { id: string }; output: EntryResult };
-	/** `installed` once this run installed an update; otherwise `latest` and `newer`. */
-	"check-update": { input: NoInput; output: { current: string; latest?: string; newer?: boolean; installed?: string } };
-	"install-update": { input: NoInput; output: { installed: string } };
+	/** `installed` once this run installed an update; otherwise `latest` and `newer`, plus
+	 * `requiresAppVersion` when the update needs a newer LearnHarness than this copy does. */
+	"check-update": { input: NoInput; output: { current: string; latest?: string; newer?: boolean; requiresAppVersion?: string; installed?: string } };
+	/** `acceptAppVersion` confirms the learner has that LearnHarness. Without the confirmation an
+	 * update that needs it installs nothing and returns `requiresAppVersion` instead. */
+	"install-update": { input: { acceptAppVersion?: string }; output: { installed: string } | { requiresAppVersion: string } };
 }
 
 export type OperationName = keyof Operations;

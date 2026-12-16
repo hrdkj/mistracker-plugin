@@ -70,9 +70,12 @@ test("rejects packages that are not this release", () => {
 	assert.throws(() => distFromZip(releaseZip("0.4.0", { manifest: { id: "mistracker", version: "0.4.0" } }), "0.4.0", FLOOR), /which LearnHarness it needs/);
 });
 
-test("refuses a release that needs a newer LearnHarness than this copy's", () => {
+test("installs a release that needs a newer LearnHarness than this copy's only when confirmed", () => {
 	const manifest = (minAppVersion: string) => ({ id: "mistracker", version: "0.4.0", minAppVersion, main: "main.js", backend: "backend.cjs", styles: "styles.css" });
-	assert.throws(() => distFromZip(releaseZip("0.4.0", { manifest: manifest("9.9.9") }), "0.4.0", FLOOR), /Mistracker 0.4.0 needs LearnHarness 9.9.9 or newer/);
+	const needs = releaseZip("0.4.0", { manifest: manifest("9.9.9") });
+	assert.throws(() => distFromZip(needs, "0.4.0", FLOOR), /Mistracker 0.4.0 needs LearnHarness 9.9.9 or newer/);
+	assert.throws(() => distFromZip(needs, "0.4.0", FLOOR, "9.9.8"), /needs LearnHarness 9.9.9/, "a different confirmed version is refused");
+	assert.ok(distFromZip(needs, "0.4.0", FLOOR, "9.9.9").has("main.js"), "the confirmed version installs");
 	assert.throws(() => distFromZip(releaseZip("0.4.0", { manifest: manifest("0.10.0") }), "0.4.0", "0.9.0"), /needs LearnHarness 0.10.0/, "parts compare as numbers");
 	assert.ok(distFromZip(releaseZip("0.4.0", { manifest: manifest(FLOOR) }), "0.4.0", FLOOR).has("main.js"), "the same requirement installs");
 	assert.ok(distFromZip(releaseZip("0.4.0", { manifest: manifest("0.5.9") }), "0.4.0", FLOOR).has("main.js"), "a lower requirement installs");
@@ -109,16 +112,15 @@ test("checks GitHub and installs the new dist, keeping data", async () => {
 	assert.deepEqual(fs.readdirSync(plugin).sort(), ["data", "dist"], "the staging folder is removed");
 });
 
-test("the check warns from the release notes before anything is downloaded", async () => {
+test("the check reports a newer LearnHarness requirement from the release notes before anything is downloaded", async () => {
 	const zip = releaseZip("0.4.0");
 	const downloads: string[] = [];
 	const notes = (body: string): Fetch => async (url, init) => {
 		if (!url.includes("api.github.com")) downloads.push(url);
 		return fakeFetch("0.4.0", zip, { body })(url, init);
 	};
-	await assert.rejects(checkForUpdate("0.3.0", notes("Requires LearnHarness **9.9.9** or newer.\n\n## What's new"), options), /needs LearnHarness 9.9.9 or newer/);
-	assert.equal((await checkForUpdate("0.3.0", notes(`Requires LearnHarness ${FLOOR} or newer.`), options)).newer, true);
-	assert.equal((await checkForUpdate("0.4.0", notes("Requires LearnHarness 9.9.9 or newer."), options)).newer, false, "no complaint when there is nothing to install");
+	assert.equal((await checkForUpdate("0.3.0", notes("Requires LearnHarness **9.9.9** or newer.\n\n## What's new"), options)).requiresAppVersion, "9.9.9");
+	assert.equal((await checkForUpdate("0.3.0", notes(`Requires LearnHarness ${FLOOR} or newer.`), options)).requiresAppVersion, undefined, "the floor itself needs no confirmation");
 	assert.deepEqual(downloads, []);
 });
 
@@ -190,21 +192,56 @@ test("the settings page checks for an update, installs it once and then asks for
 	}
 });
 
-test("the settings page refuses an update that needs a newer LearnHarness", async () => {
+/** A plugin installed at 0.3.0 whose settings page talks to a fake GitHub. */
+function updatingPlugin() {
 	const { plugin, dist } = installed();
 	fs.rmSync(path.join(plugin, "data", "mistracker.json"));
 	const { call } = setup(path.join(plugin, "data"), { sessions: [] });
-	const zip = releaseZip("0.4.0", { manifest: { id: "mistracker", version: "0.4.0", minAppVersion: "9.9.9", main: "main.js", backend: "backend.cjs", styles: "styles.css" } });
+	const version = () => JSON.parse(fs.readFileSync(path.join(dist, "manifest.json"), "utf8")).version;
+	return { call, version };
+}
+
+const needing = (minAppVersion: string) => releaseZip("0.4.0", { manifest: { id: "mistracker", version: "0.4.0", minAppVersion, main: "main.js", backend: "backend.cjs", styles: "styles.css" } });
+
+async function withFetch(fetcher: Fetch, run: () => Promise<void>): Promise<void> {
 	const original = globalThis.fetch;
-	try {
-		globalThis.fetch = fakeFetch("0.4.0", zip, { body: "Requires LearnHarness 9.9.9 or newer." }) as typeof fetch;
-		await assert.rejects(async () => call("check-update"), /needs LearnHarness 9.9.9 or newer/);
-		await assert.rejects(async () => call("install-update"), /Check for updates first/);
-		globalThis.fetch = fakeFetch("0.4.0", zip) as typeof fetch;
+	globalThis.fetch = fetcher as typeof fetch;
+	try { await run(); } finally { globalThis.fetch = original; }
+}
+
+test("the settings page installs an update that needs a newer LearnHarness only after you confirm it", async () => {
+	const { call, version } = updatingPlugin();
+	const downloads: string[] = [];
+	const github = fakeFetch("0.4.0", needing("9.9.9"), { body: "Requires LearnHarness 9.9.9 or newer." });
+	await withFetch(async (url, init) => {
+		if (!url.includes("api.github.com")) downloads.push(url);
+		return github(url, init);
+	}, async () => {
+		assert.deepEqual(await call("check-update"), { current: "0.3.0", latest: "0.4.0", newer: true, requiresAppVersion: "9.9.9" });
+		assert.deepEqual(await call("install-update"), { requiresAppVersion: "9.9.9" }, "refused without confirmation");
+		assert.deepEqual(await call("install-update", { acceptAppVersion: "9.9.8" }), { requiresAppVersion: "9.9.9" }, "refused for another version");
+		assert.deepEqual(downloads, [], "nothing is downloaded before you confirm");
+		await assert.rejects(async () => call("install-update", { acceptAppVersion: 9 }), /not a version number/);
+		await assert.rejects(async () => call("install-update", { acceptAppVersion: "9.9" }), /not a version number/);
+		assert.equal(version(), "0.3.0");
+		assert.deepEqual(await call("install-update", { acceptAppVersion: "9.9.9" }), { installed: "0.4.0" });
+		assert.equal(version(), "0.4.0");
+	});
+});
+
+test("the settings page checks the zip's own requirement against what you confirmed", async () => {
+	const { call, version } = updatingPlugin();
+	await withFetch(fakeFetch("0.4.0", needing("9.9.9")), async () => {
 		assert.deepEqual(await call("check-update"), { current: "0.3.0", latest: "0.4.0", newer: true }, "notes without the line can't warn early");
-		await assert.rejects(async () => call("install-update"), /needs LearnHarness 9.9.9 or newer/);
-		assert.equal(JSON.parse(fs.readFileSync(path.join(dist, "manifest.json"), "utf8")).version, "0.3.0");
-	} finally {
-		globalThis.fetch = original;
-	}
+		assert.deepEqual(await call("install-update"), { requiresAppVersion: "9.9.9" });
+		assert.equal(version(), "0.3.0");
+		assert.deepEqual(await call("install-update", { acceptAppVersion: "9.9.9" }), { installed: "0.4.0" });
+	});
+
+	const other = updatingPlugin();
+	await withFetch(fakeFetch("0.4.0", needing("9.9.9"), { body: "Requires LearnHarness 9.9.8 or newer." }), async () => {
+		assert.equal((await other.call("check-update")).requiresAppVersion, "9.9.8");
+		assert.deepEqual(await other.call("install-update", { acceptAppVersion: "9.9.8" }), { requiresAppVersion: "9.9.9" }, "the zip asks for more than you confirmed");
+		assert.equal(other.version(), "0.3.0");
+	});
 });
