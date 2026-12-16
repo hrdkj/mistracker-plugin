@@ -37,8 +37,9 @@ const V1_CAUSES: Record<string, Cause> = { structural: "Misconception", discrimi
 const V1_CUE_CAUSES: Record<string, Cause> = { "New info/detail": "Never learned", "Memory/Formula": "Forgot" };
 
 function causeFromV1(entry: { missClass?: unknown; mistakeType?: unknown }): Cause {
-	if (entry.missClass === "cue") return V1_CUE_CAUSES[entry.mistakeType as string] ?? "Didn't apply";
-	const cause = V1_CAUSES[entry.missClass as string];
+	const own = (map: Record<string, Cause>, key: unknown) => (typeof key === "string" && Object.hasOwn(map, key) ? map[key] : undefined);
+	if (entry.missClass === "cue") return own(V1_CUE_CAUSES, entry.mistakeType) ?? "Didn't apply";
+	const cause = own(V1_CAUSES, entry.missClass);
 	if (!cause) throw new Error(INVALID);
 	return cause;
 }

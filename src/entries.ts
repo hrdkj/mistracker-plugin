@@ -8,9 +8,15 @@ const REWRITE_KEYS = ["concept", "whyHappened", "howToAvoid"] as const satisfies
 /** Undo: a dismissed proposal returns to pending, a deleted entry returns to saved. */
 const RESTORED: Partial<Record<EntryStatus, EntryStatus>> = { dismissed: "pending", deleted: "saved" };
 
+/** Entry ids come from the browser, so never read an inherited property such as "__proto__". */
+function ownEntry(store: Store, id: unknown): Entry | undefined {
+	const entries = store.get().entries;
+	return typeof id === "string" && Object.hasOwn(entries, id) ? entries[id] : undefined;
+}
+
 function entryOf(store: Store, id: unknown, status?: EntryStatus): Entry {
 	if (typeof id !== "string") throw new Error("Entry id is required.");
-	const entry = store.get().entries[id];
+	const entry = ownEntry(store, id);
 	if (!entry) throw new Error("That entry no longer exists.");
 	if (status && entry.status !== status) throw new Error(`That entry is already ${entry.status}.`);
 	return entry;
@@ -31,8 +37,7 @@ export function entryOperations(store: Store, notify: () => void) {
 
 	return {
 		"get-proposal": input => {
-			const entry = typeof input.id === "string" ? store.get().entries[input.id] : undefined;
-			return { entry: entry ?? null, subjects: savedSubjects(store.get()) };
+			return { entry: ownEntry(store, input.id) ?? null, subjects: savedSubjects(store.get()) };
 		},
 
 		"save-proposal": input => {
@@ -62,7 +67,7 @@ export function entryOperations(store: Store, notify: () => void) {
 
 		"restore-entry": input => {
 			const entry = entryOf(store, input.id);
-			const status = RESTORED[entry.status];
+			const status = Object.hasOwn(RESTORED, entry.status) ? RESTORED[entry.status] : undefined;
 			if (!status) throw new Error(`That entry is ${entry.status} and cannot be restored.`);
 			return move(entry, status);
 		},

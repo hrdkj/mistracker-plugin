@@ -133,16 +133,17 @@ test("entries from older writing rules get rewrites to review; accepting applies
 	const { call, tool, started, jobDone } = host();
 	const current = (await tool("s1").execute("live", fields)).details.proposalId;
 	await call("save-proposal", { id: current });
-	const legacy = { ...fields, id: "legacy", chatId: "s1", toolCallId: "m3", problemStatement: "Q3", createdAt: "2026-01-01T00:00:00.000Z" };
-	await call("import-json", { text: JSON.stringify({ format: "mistracker-export", version: 1, entries: [legacy, { ...legacy, id: "legacy2", toolCallId: "nowhere" }] }) });
+	const legacy = { ...fields, id: randomUUID(), chatId: "s1", toolCallId: "m3", problemStatement: "Q3", createdAt: "2026-01-01T00:00:00.000Z" };
+	const legacy2 = { ...legacy, id: randomUUID(), toolCallId: "nowhere" };
+	await call("import-json", { text: JSON.stringify({ format: "mistracker-export", version: 1, entries: [legacy, legacy2] }) });
 	assert.equal((await call("list-entries")).outdated, 2, "entries without a style predate this format; the agent's new one is current");
 
 	await call("start-rewrite");
 	const job = await jobDone();
 	assert.deepEqual([job.kind, job.total, job.written], ["rewrite", 2, 2]);
 	const prompts = Object.fromEntries(started.map(task => [task.options.input.entryId, task.options.prompt]));
-	assert.match(prompts.legacy!, /## Entry to rewrite[\s\S]*Concept: Conditional probability direction[\s\S]*## Transcript of the problem[\s\S]*Tutor posed the problem:\nQ3/, "a proposal's transcript is found through its propose_mistake call");
-	assert.match(prompts.legacy2!, /## Problem\nQ3/, "without a transcript the stored problem is used");
+	assert.match(prompts[legacy.id]!, /## Entry to rewrite[\s\S]*Concept: Conditional probability direction[\s\S]*## Transcript of the problem[\s\S]*Tutor posed the problem:\nQ3/, "a proposal's transcript is found through its propose_mistake call");
+	assert.match(prompts[legacy2.id]!, /## Problem\nQ3/, "without a transcript the stored problem is used");
 	assert.ok(started.every(task => task.definitionId === REWRITE_WORKER));
 
 	let list = await call("list-entries");
@@ -151,13 +152,13 @@ test("entries from older writing rules get rewrites to review; accepting applies
 	const exported = (await call("export-json")).content;
 	assert.doesNotMatch(exported, /"rewrite"/, "suggested rewrites are not exported");
 
-	const accepted = await call("accept-rewrite", { id: "legacy", edits: { howToAvoid: "My own fix." } });
+	const accepted = await call("accept-rewrite", { id: legacy.id, edits: { howToAvoid: "My own fix." } });
 	assert.deepEqual([accepted.entry.concept, accepted.entry.howToAvoid, accepted.entry.style, accepted.entry.rewrite], ["Rewritten concept", "My own fix.", styleKey(""), undefined]);
-	const kept = await call("dismiss-rewrite", { id: "legacy2" });
+	const kept = await call("dismiss-rewrite", { id: legacy2.id });
 	assert.deepEqual([kept.entry.concept, kept.entry.style, kept.entry.rewrite], [fields.concept, styleKey(""), undefined]);
 	list = await call("list-entries");
 	assert.deepEqual([list.outdated, list.review.length], [0, 0]);
-	await assert.rejects(async () => call("accept-rewrite", { id: "legacy" }), /no suggested rewrite/);
+	await assert.rejects(async () => call("accept-rewrite", { id: legacy.id }), /no suggested rewrite/);
 });
 
 test("drafting needs an available model and never falls back silently", async () => {

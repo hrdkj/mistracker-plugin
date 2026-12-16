@@ -40,6 +40,9 @@ export function exportJson(state: StoreState, now = new Date()): JsonExport {
 	return { format: EXPORT_FORMAT, version: EXPORT_VERSION, exportedAt: now.toISOString(), entries };
 }
 
+/** Entry ids are random UUIDs (crypto.randomUUID); anything else, such as "__proto__", is refused. */
+const ENTRY_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const INVALID = "That file is not a Mistracker JSON export. Nothing was imported.";
 
 function text(value: unknown, fallback = ""): string {
@@ -63,6 +66,7 @@ export function parseJsonExport(raw: string, now = new Date()): Entry[] {
 		const input = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
 		const id = input.id;
 		if (typeof id !== "string" || !id.trim()) throw new Error(`Entry ${index + 1} has no id. Nothing was imported.`);
+		if (!ENTRY_ID.test(id)) throw new Error(`Entry ${index + 1} has an invalid id. Nothing was imported.`);
 		if (seen.has(id)) throw new Error(`Entry ${index + 1} repeats an id. Nothing was imported.`);
 		seen.add(id);
 		let fields;
@@ -98,7 +102,7 @@ export function addImported(state: StoreState, entries: Entry[], now = new Date(
 			const key = problemKey(entry.chatId, entry.toolCallId);
 			if (!Object.hasOwn(state.imports, key)) state.imports[key] = { at: now.toISOString(), entryId: entry.id };
 		}
-		const existing = state.entries[entry.id];
+		const existing = Object.hasOwn(state.entries, entry.id) ? state.entries[entry.id] : undefined;
 		if (existing?.status === "saved") {
 			if (!(Date.parse(entry.updatedAt) > Date.parse(existing.updatedAt))) continue;
 			updated++;

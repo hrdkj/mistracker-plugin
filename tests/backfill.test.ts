@@ -53,3 +53,13 @@ test("practice instructions add the learner's style only when there is one", () 
 	assert.equal(practiceInstructions("   "), PRACTICE_INSTRUCTIONS);
 	assert.ok(practiceInstructions("Use Hindi.").startsWith(PRACTICE_INSTRUCTIONS + "\n\n### The learner's writing preferences"));
 });
+
+test("a miss class that names an inherited property is not a miss", () => {
+	const messages = ["constructor", "toString", "__proto__"].flatMap((missClass, index) => [
+		{ role: "assistant", content: [{ type: "toolCall", id: `p${index}`, name: "problem", arguments: { statement: `P${index}` } }] },
+		{ role: "toolResult", toolCallId: `p${index}`, toolName: "problem", isError: false },
+		{ role: "assistant", content: [{ type: "toolCall", id: `c${index}`, name: "conclude", arguments: { outcome: "movedOn", missClass, verdict: "V" } }] },
+		{ role: "toolResult", toolCallId: `c${index}`, toolName: "conclude", isError: false },
+	]);
+	assert.deepEqual(findMissedProblems({ id: "s", title: "T", messages }), []);
+});

@@ -150,7 +150,7 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 			apply: result => {
 				const fields = checkDraft(result, input);
 				const kind = store.change(state => {
-					if (state.imports[problem.key]) return "skipped" as const;
+					if (Object.hasOwn(state.imports, problem.key)) return "skipped" as const;
 					const at = new Date().toISOString();
 					if (!fields) {
 						state.imports[problem.key] = { at };
