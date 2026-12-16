@@ -87,9 +87,10 @@ header to open or close it. Your browser remembers the choice, and the section o
 itself when an import or rewrite finishes with new drafts. Nothing is saved without you. Each problem is drafted at most once, even after
 you dismiss its draft. A draft that failed is tried again on the next import.
 
-Drafting and rewriting use the **Drafting model** in the settings, or the LearnHarness
-default model if you don't pick one. Each drafted or rewritten entry is one model request,
-which can cost money on paid connections.
+Drafting and rewriting use the **Drafting model** in the settings. If you don't pick one,
+they use a model from your LearnHarness settings: your **Strong** model, or your **Cheap**
+model if no Strong model is set. The settings name the model that will be used. Each drafted
+or rewritten entry is one model request, which can cost money on paid connections.
 
 ## Rewrites after a release or a style change
 

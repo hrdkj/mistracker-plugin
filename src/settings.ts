@@ -17,6 +17,14 @@ function download(doc: Document, file: ExportFile, type: string): void {
 	setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+/** What the Drafting model row says. Without a choice here the backend takes the host's
+ * Strong model, else its Cheap model, so name the model it will actually use rather than
+ * a "default". Throws when no model can be used. */
+export function modelText(view: ModelChoice, chosen: boolean): string {
+	if (!view.model) throw new Error(view.modelError ?? "No model is available.");
+	return chosen ? `Using ${view.model}.` : `No model chosen. Imports and rewrites use ${view.model}, from your LearnHarness settings.`;
+}
+
 export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement, hostSignal: AbortSignal): () => void {
 	const doc = container.ownerDocument;
 	const scope = childScope(hostSignal);
@@ -125,18 +133,14 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 	const runModel = runner(model);
 	const pickerSlot = el(doc, "div", "mt-model-picker");
 	model.actions.append(pickerSlot);
-	const describeModel = (view: ModelChoice, chosen: boolean) => {
-		if (!view.model) throw new Error(view.modelError ?? "No model is available.");
-		return chosen ? `Using ${view.model}.` : `Using ${view.model}, the LearnHarness default.`;
-	};
 	const saveModel = (value: Settings["model"] | null) => runModel(async () => {
 		await call(ctx, "save-settings", { model: value });
 		const view = await call(ctx, "get-settings", {});
 		modelPicker?.update({ value: view.settings.model });
-		return describeModel(view, !!view.settings.model);
+		return modelText(view, !!view.settings.model);
 	});
 	let modelPicker: ReturnType<PluginFrontendContext["ui"]["mountModelPicker"]> | undefined;
-	control(model.actions, { label: "Use default", variant: "ghost", title: "Use the LearnHarness default model", onClick: () => saveModel(null) });
+	control(model.actions, { label: "Use default", variant: "ghost", title: "Use the model from your LearnHarness settings", onClick: () => saveModel(null) });
 
 	const importing = section("Import from practice sessions", "Find finished practice problems where you had a real miss but got no mistake entry, such as sessions from before you installed Mistracker, and draft one entry for each. Drafts wait for your review at the top of the Mistracker library; nothing is saved without you.", true);
 	const runImport = runner(importing);
@@ -188,7 +192,7 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 			styleInput.disabled = false;
 			rulesText.textContent = view.defaultRules;
 			modelPicker = ctx.ui.mountModelPicker(pickerSlot, { value: view.settings.model, onChange: value => saveModel(value) }, { signal });
-			try { model.status.textContent = describeModel(view, !!view.settings.model); }
+			try { model.status.textContent = modelText(view, !!view.settings.model); }
 			catch (failure) { model.error.textContent = errorText(failure); }
 		} catch (failure) {
 			if (!signal.aborted) writing.error.textContent = errorText(failure);
