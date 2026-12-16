@@ -1,7 +1,9 @@
 /** Operations on saved entries and proposals: status changes, edits, subjects, export and import. */
-import { mergeFields, pickFields, validateSubject, type Entry, type EntryFields, type EntryStatus, type Handlers } from "./contract.ts";
+import { mergeFields, pickFields, validateSubject, type Entry, type EntryFields, type EntryStatus, type Handlers, type RewriteFields } from "./contract.ts";
 import { renameSubject, savedSubjects, type Store } from "./store.ts";
 import { addImported, exportJson, exportMarkdown, parseJsonExport } from "./transfer.ts";
+
+const REWRITE_KEYS = ["concept", "whyHappened", "howToAvoid"] as const satisfies readonly (keyof RewriteFields)[];
 
 /** Undo: a dismissed proposal returns to pending, a deleted entry returns to saved. */
 const RESTORED: Partial<Record<EntryStatus, EntryStatus>> = { dismissed: "pending", deleted: "saved" };
@@ -40,9 +42,20 @@ export function entryOperations(store: Store, notify: () => void) {
 
 		"dismiss-proposal": input => move(entryOf(store, input.id, "pending"), "dismissed"),
 
+		/** Changing the text drops a suggested rewrite: it was written from the old text, and
+		 * accepting it would replace the learner's edit. */
 		"update-entry": input => {
 			const entry = entryOf(store, input.id, "saved");
-			return move(entry, "saved", mergeFields(pickFields(entry), input.edits));
+			const fields = mergeFields(pickFields(entry), input.edits);
+			const textChanged = REWRITE_KEYS.some(key => fields[key] !== entry[key]);
+			const next = store.change(state => {
+				const { rewrite, ...rest } = state.entries[entry.id]!;
+				const edited: Entry = { ...rest, ...fields, ...(rewrite && !textChanged ? { rewrite } : {}), updatedAt: new Date().toISOString() };
+				state.entries[entry.id] = edited;
+				return edited;
+			});
+			notify();
+			return { entry: next };
 		},
 
 		"delete-entry": input => move(entryOf(store, input.id, "saved"), "deleted"),

@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -259,4 +260,52 @@ test("scan skips a problem that already has an entry, even with no import record
 	const restored = setup(dataDirectory, { sessions: [practice] });
 	assert.equal((await call("scan-sessions")).problems, 2);
 	assert.equal((await restored.call("scan-sessions")).problems, 1);
+});
+
+const legacyEntry = (extra: object = {}) => ({ ...fields, id: randomUUID(), chatId: "s1", toolCallId: "nowhere", problemStatement: "Q", createdAt: "2026-01-01T00:00:00.000Z", ...extra });
+const backup = (...entries: object[]) => JSON.stringify({ format: "mistracker-export", version: 1, entries });
+
+test("a rewrite is dropped when the learner edits the entry while the model writes it", async () => {
+	const entry = legacyEntry();
+	const target = host({
+		respond: async () => {
+			await target.call("update-entry", { id: entry.id, edits: { howToAvoid: "My later fix." } });
+			return { concept: "Rewritten concept", whyHappened: "I did X because I assumed Y.", howToAvoid: "When Z, do W." };
+		},
+	});
+	await target.call("import-json", { text: backup(entry) });
+	await target.call("start-rewrite");
+	const job = await target.jobDone();
+	assert.deepEqual([job.total, job.written, job.failed], [1, 0, 0]);
+	const list = await target.call("list-entries");
+	assert.deepEqual([list.entries[0].howToAvoid, list.entries[0].rewrite, list.outdated], ["My later fix.", undefined, 1], "the edit stays and the entry is offered again");
+});
+
+test("a rewrite prompt shows the entry as it is when its task starts", async () => {
+	const entries = [0, 1, 2, 3].map(index => legacyEntry({ concept: `Concept ${index}` }));
+	const target = host({
+		respond: (_definition, task) => {
+			if (task.input.entryId === entries[0]!.id) void target.call("update-entry", { id: entries[3]!.id, edits: { concept: "Edited before its turn" } });
+			return { concept: "Rewritten concept", whyHappened: "I did X because I assumed Y.", howToAvoid: "When Z, do W." };
+		},
+	});
+	await target.call("import-json", { text: backup(...entries) });
+	await target.call("start-rewrite");
+	assert.equal((await target.jobDone()).written, 4);
+	const prompt = target.started.find(task => task.options.input.entryId === entries[3]!.id)!.options.prompt as string;
+	assert.match(prompt, /Concept: Edited before its turn/);
+});
+
+test("editing an entry's text drops its waiting rewrite; other edits keep it", async () => {
+	const entry = legacyEntry();
+	const { call, jobDone } = host();
+	await call("import-json", { text: backup(entry) });
+	await call("start-rewrite");
+	await jobDone();
+	const renamed = await call("update-entry", { id: entry.id, edits: { subject: "Probability", concept: fields.concept } });
+	assert.equal(renamed.entry.rewrite?.concept, "Rewritten concept", "a new subject, or unchanged text, keeps the suggestion");
+	const edited = await call("update-entry", { id: entry.id, edits: { whyHappened: "My own words." } });
+	assert.equal(edited.entry.rewrite, undefined);
+	await assert.rejects(async () => call("accept-rewrite", { id: entry.id }), /no suggested rewrite/);
+	assert.equal((await call("list-entries")).outdated, 1);
 });

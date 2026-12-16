@@ -2,7 +2,7 @@
  * one per entry, run as the one job that may be running at a time. */
 import { randomUUID } from "node:crypto";
 import type { PluginBackendContext, PluginModelSpec } from "learnharness-plugin-api";
-import { JOB_TOPIC, type Entry, type Handlers, type JobStatus, type ModelChoice } from "./contract.ts";
+import { FIELD_LABELS, JOB_TOPIC, type Entry, type EntryFields, type Handlers, type JobStatus, type ModelChoice } from "./contract.ts";
 import { findMissedProblems, problemForEntry, problemKey, type MissedProblem, type ProblemContext, type SessionRecord } from "./backfill.ts";
 import { DRAFT_WORKER, REWRITE_WORKER, checkDraft, checkRewrite, draftPrompt, rewritePrompt, type DraftInput, type RewriteInput } from "./drafting.ts";
 import { entryStyle, knownSubjects, outdatedEntries, sessionSubjects, styleKey, type Store } from "./store.ts";
@@ -11,6 +11,10 @@ import { entryStyle, knownSubjects, outdatedEntries, sessionSubjects, styleKey, 
 const CONCURRENCY = 3;
 const TASK_TIMEOUT_MS = 5 * 60_000;
 const TASK_MAX_TURNS = 4;
+
+/** Has the entry changed since `before`? Compares the text too, in case two changes share a timestamp. */
+const edited = (current: Entry, before: Entry) =>
+	current.updatedAt !== before.updatedAt || (Object.keys(FIELD_LABELS) as (keyof EntryFields)[]).some(key => current[key] !== before[key]);
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -175,17 +179,25 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 		};
 	};
 
+	/** The prompt is built from the entry as it is when the task starts, and the result is
+	 * dropped if the learner edits the entry while the model writes, so **Accept** never
+	 * replaces text the learner wrote after the suggestion was made. */
 	const rewriteItem = (entry: Entry, problem: ProblemContext | undefined, customStyle: string, style: string): JobItem => {
 		const input: RewriteInput = { entryId: entry.id };
+		let basis = entry;
 		return {
 			definition: REWRITE_WORKER,
 			input,
-			prompt: () => rewritePrompt(entry, problem, customStyle),
+			prompt: () => {
+				const entries = store.get().entries;
+				if (Object.hasOwn(entries, entry.id)) basis = entries[entry.id]!;
+				return rewritePrompt(basis, problem, customStyle);
+			},
 			apply: result => {
 				const fields = checkRewrite(result);
 				const kind = store.change(state => {
-					const current = state.entries[entry.id];
-					if (!current || current.status !== "saved" || current.rewrite || entryStyle(current) === style) return "skipped" as const;
+					const current = Object.hasOwn(state.entries, entry.id) ? state.entries[entry.id] : undefined;
+					if (!current || current.status !== "saved" || current.rewrite || entryStyle(current) === style || edited(current, basis)) return "skipped" as const;
 					current.rewrite = { ...fields, style, createdAt: new Date().toISOString() };
 					return "written" as const;
 				});
