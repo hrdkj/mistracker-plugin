@@ -74,15 +74,52 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 	const rulesText = el(doc, "pre", "mt-rules-text");
 	rules.append(el(doc, "summary", "mt-rules-summary", "Show the default writing rules"), rulesText);
 	writing.actions.before(styleInput, rules);
-	const saveStyle = (customStyle: string) => runWriting(async () => {
-		const result = await call(ctx, "save-settings", { customStyle });
-		styleInput.value = result.settings.customStyle;
+	/** The style as last loaded or saved; the box differs from it until Save. */
+	let savedStyle = "";
+	/** Text cleared by Reset to default, kept until you type, save or undo. */
+	let beforeReset: string | null = null;
+	const undoSlot = el(doc, "span");
+	const showUndo = (text: string | null) => {
+		beforeReset = text;
+		undoSlot.hidden = text === null;
+	};
+	styleInput.addEventListener("input", () => showUndo(null), { signal });
+	const saveStyle = () => runWriting(async () => {
+		if (styleInput.disabled) return "";
+		const result = await call(ctx, "save-settings", { customStyle: styleInput.value });
+		savedStyle = styleInput.value = result.settings.customStyle;
+		showUndo(null);
 		const base = result.settings.customStyle ? "Saved. New proposals, imports and rewrites follow your style." : "Saved. Entries use the default rules.";
 		const outdated = result.outdated ? ` ${plural(result.outdated, "saved entry was", "saved entries were")} written in another style; you can rewrite them from the Mistracker library.` : "";
 		return base + outdated;
 	});
-	control(writing.actions, { label: "Save style", onClick: () => saveStyle(styleInput.value) });
-	control(writing.actions, { label: "Reset to default", variant: "ghost", onClick: () => saveStyle("") });
+	/** Only clears the box: saving an empty style marks every entry written in your style
+	 * as outdated, so that waits for Save, and Undo brings the text back until then. */
+	const resetStyle = () => {
+		if (styleInput.disabled) return;
+		writing.error.textContent = "";
+		if (!styleInput.value) {
+			writing.status.textContent = savedStyle ? "The box is already empty. Select Save style to use the default rules." : "You already use the default rules.";
+			return;
+		}
+		showUndo(styleInput.value);
+		styleInput.value = "";
+		writing.status.textContent = savedStyle
+			? "Cleared but not saved. Select Save style to use the default rules, or Undo to bring your text back."
+			: "Cleared. You still use the default rules.";
+	};
+	const undoReset = () => {
+		if (beforeReset === null) return;
+		styleInput.value = beforeReset;
+		showUndo(null);
+		writing.status.textContent = styleInput.value === savedStyle ? "Your saved style is back." : "Your text is back. It is not saved yet.";
+		styleInput.focus();
+	};
+	control(writing.actions, { label: "Save style", onClick: saveStyle });
+	control(writing.actions, { label: "Reset to default", variant: "ghost", onClick: resetStyle });
+	writing.actions.append(undoSlot);
+	control(undoSlot, { label: "Undo", variant: "ghost", onClick: undoReset });
+	showUndo(null);
 
 	const model = section("Drafting model", "Imports and rewrites use this model, one request per entry. Requests can cost money on paid connections.", true);
 	const runModel = runner(model);
@@ -147,7 +184,7 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 		try {
 			const view = await call(ctx, "get-settings", {});
 			if (signal.aborted) return;
-			styleInput.value = view.settings.customStyle;
+			savedStyle = styleInput.value = view.settings.customStyle;
 			styleInput.disabled = false;
 			rulesText.textContent = view.defaultRules;
 			modelPicker = ctx.ui.mountModelPicker(pickerSlot, { value: view.settings.model, onChange: value => saveModel(value) }, { signal });

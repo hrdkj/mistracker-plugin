@@ -69,7 +69,9 @@ to always include ("Write in Spanish", "Keep each note under 20 words", "In How 
 a quick check I can do on paper"). Your style goes after the built-in rules, which you can
 read under **Show the default writing rules**. It changes how entries are written, never when
 one is proposed or which fields it has. It applies to the practice agent's next proposals,
-to imports and to rewrites. **Reset to default** clears it.
+to imports and to rewrites. **Save style** applies it. **Reset to default** only clears the
+box: nothing changes until you select **Save style**, and **Undo** brings your text back
+until then. Once saved, entries written in your old style are offered a rewrite (see below).
 
 ## Import from practice sessions
 
