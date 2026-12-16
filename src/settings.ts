@@ -17,6 +17,14 @@ function download(doc: Document, file: ExportFile, type: string): void {
 	setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+/** What the Drafting model row says. Without a choice here the backend takes the host's
+ * Strong model, else its Cheap model, so name the model it will actually use rather than
+ * a "default". Throws when no model can be used. */
+export function modelText(view: ModelChoice, chosen: boolean): string {
+	if (!view.model) throw new Error(view.modelError ?? "No model is available.");
+	return chosen ? `Using ${view.model}.` : `No model chosen. Imports and rewrites use ${view.model}, from your LearnHarness settings.`;
+}
+
 export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement, hostSignal: AbortSignal): () => void {
 	const doc = container.ownerDocument;
 	const scope = childScope(hostSignal);
@@ -74,32 +82,65 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 	const rulesText = el(doc, "pre", "mt-rules-text");
 	rules.append(el(doc, "summary", "mt-rules-summary", "Show the default writing rules"), rulesText);
 	writing.actions.before(styleInput, rules);
-	const saveStyle = (customStyle: string) => runWriting(async () => {
-		const result = await call(ctx, "save-settings", { customStyle });
-		styleInput.value = result.settings.customStyle;
+	/** The style as last loaded or saved; the box differs from it until Save. */
+	let savedStyle = "";
+	/** Text cleared by Reset to default, kept until you type, save or undo. */
+	let beforeReset: string | null = null;
+	const undoSlot = el(doc, "span");
+	const showUndo = (text: string | null) => {
+		beforeReset = text;
+		undoSlot.hidden = text === null;
+	};
+	styleInput.addEventListener("input", () => showUndo(null), { signal });
+	const saveStyle = () => runWriting(async () => {
+		if (styleInput.disabled) return "";
+		const result = await call(ctx, "save-settings", { customStyle: styleInput.value });
+		savedStyle = styleInput.value = result.settings.customStyle;
+		showUndo(null);
 		const base = result.settings.customStyle ? "Saved. New proposals, imports and rewrites follow your style." : "Saved. Entries use the default rules.";
 		const outdated = result.outdated ? ` ${plural(result.outdated, "saved entry was", "saved entries were")} written in another style; you can rewrite them from the Mistracker library.` : "";
 		return base + outdated;
 	});
-	control(writing.actions, { label: "Save style", onClick: () => saveStyle(styleInput.value) });
-	control(writing.actions, { label: "Reset to default", variant: "ghost", onClick: () => saveStyle("") });
+	/** Only clears the box: saving an empty style marks every entry written in your style
+	 * as outdated, so that waits for Save, and Undo brings the text back until then. */
+	const resetStyle = () => {
+		if (styleInput.disabled) return;
+		writing.error.textContent = "";
+		if (!styleInput.value) {
+			writing.status.textContent = savedStyle ? "The box is already empty. Select Save style to use the default rules." : "You already use the default rules.";
+			return;
+		}
+		showUndo(styleInput.value);
+		styleInput.value = "";
+		writing.status.textContent = savedStyle
+			? "Cleared but not saved. Select Save style to use the default rules, or Undo to bring your text back."
+			: "Cleared. You still use the default rules.";
+	};
+	const undoReset = () => {
+		if (beforeReset === null) return;
+		styleInput.value = beforeReset;
+		showUndo(null);
+		writing.status.textContent = styleInput.value === savedStyle ? "Your saved style is back." : "Your text is back. It is not saved yet.";
+		styleInput.focus();
+	};
+	control(writing.actions, { label: "Save style", onClick: saveStyle });
+	control(writing.actions, { label: "Reset to default", variant: "ghost", onClick: resetStyle });
+	writing.actions.append(undoSlot);
+	control(undoSlot, { label: "Undo", variant: "ghost", onClick: undoReset });
+	showUndo(null);
 
 	const model = section("Drafting model", "Imports and rewrites use this model, one request per entry. Requests can cost money on paid connections.", true);
 	const runModel = runner(model);
 	const pickerSlot = el(doc, "div", "mt-model-picker");
 	model.actions.append(pickerSlot);
-	const describeModel = (view: ModelChoice, chosen: boolean) => {
-		if (!view.model) throw new Error(view.modelError ?? "No model is available.");
-		return chosen ? `Using ${view.model}.` : `Using ${view.model}, the LearnHarness default.`;
-	};
 	const saveModel = (value: Settings["model"] | null) => runModel(async () => {
 		await call(ctx, "save-settings", { model: value });
 		const view = await call(ctx, "get-settings", {});
 		modelPicker?.update({ value: view.settings.model });
-		return describeModel(view, !!view.settings.model);
+		return modelText(view, !!view.settings.model);
 	});
 	let modelPicker: ReturnType<PluginFrontendContext["ui"]["mountModelPicker"]> | undefined;
-	control(model.actions, { label: "Use default", variant: "ghost", title: "Use the LearnHarness default model", onClick: () => saveModel(null) });
+	control(model.actions, { label: "Use default", variant: "ghost", title: "Use the model from your LearnHarness settings", onClick: () => saveModel(null) });
 
 	const importing = section("Import from practice sessions", "Find finished practice problems where you had a real miss but got no mistake entry, such as sessions from before you installed Mistracker, and draft one entry for each. Drafts wait for your review at the top of the Mistracker library; nothing is saved without you.", true);
 	const runImport = runner(importing);
@@ -147,11 +188,11 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 		try {
 			const view = await call(ctx, "get-settings", {});
 			if (signal.aborted) return;
-			styleInput.value = view.settings.customStyle;
+			savedStyle = styleInput.value = view.settings.customStyle;
 			styleInput.disabled = false;
 			rulesText.textContent = view.defaultRules;
 			modelPicker = ctx.ui.mountModelPicker(pickerSlot, { value: view.settings.model, onChange: value => saveModel(value) }, { signal });
-			try { model.status.textContent = describeModel(view, !!view.settings.model); }
+			try { model.status.textContent = modelText(view, !!view.settings.model); }
 			catch (failure) { model.error.textContent = errorText(failure); }
 		} catch (failure) {
 			if (!signal.aborted) writing.error.textContent = errorText(failure);
