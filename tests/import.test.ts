@@ -310,3 +310,32 @@ test("editing an entry's text drops its waiting rewrite; other edits keep it", a
 	await assert.rejects(async () => call("accept-rewrite", { id: entry.id }), /no suggested rewrite/);
 	assert.equal((await call("list-entries")).outdated, 1);
 });
+
+test("a scan reads only sessions that changed since the last scan", async () => {
+	const session: FakeSession = { ...practice, messages: [...practice.messages] };
+	const other: FakeSession = { ...practice, id: "s4", title: "Other", updatedAt: "2026-02-01T00:00:00.000Z" };
+	const { call, reads, jobDone } = host({ sessions: [session, other] });
+	assert.equal((await call("scan-sessions")).problems, 4);
+	assert.deepEqual(reads, ["s1", "s4"]);
+
+	reads.length = 0;
+	assert.equal((await call("scan-sessions")).problems, 4);
+	assert.deepEqual(reads, [], "unchanged sessions are not read again");
+
+	session.messages.push(...pose("q7", "Q7"), ...conclude("c7", { outcome: "movedOn", missClass: "execution" }));
+	other.updatedAt = "2026-03-01T00:00:00.000Z";
+	assert.equal((await call("scan-sessions")).problems, 5);
+	assert.deepEqual(reads.sort(), ["s1", "s4"], "a new message count or updatedAt reads the session again");
+
+	reads.length = 0;
+	await call("start-import");
+	await jobDone();
+	assert.deepEqual(reads, [], "an import reuses the scan");
+});
+
+test("a scan of many sessions finds every problem", async () => {
+	const many = Array.from({ length: 25 }, (_, index) => ({ ...practice, id: `m${index}` }));
+	const { call, reads } = host({ sessions: many });
+	assert.equal((await call("scan-sessions")).problems, 50);
+	assert.equal(reads.length, 25);
+});

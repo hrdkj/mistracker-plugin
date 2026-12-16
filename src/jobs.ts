@@ -11,6 +11,8 @@ import { entryStyle, knownSubjects, outdatedEntries, sessionSubjects, styleKey, 
 const CONCURRENCY = 3;
 const TASK_TIMEOUT_MS = 5 * 60_000;
 const TASK_MAX_TURNS = 4;
+/** Sessions a scan parses before it yields to the event loop. */
+const SCAN_BATCH = 10;
 
 /** Has the entry changed since `before`? Compares the text too, in case two changes share a timestamp. */
 const edited = (current: Entry, before: Entry) =>
@@ -121,23 +123,41 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 		try { return ctx.learning.getSession(id); } catch { return null; }
 	};
 
+	/** Missed problems found in each practice session, kept while the session's updatedAt and
+	 * message count stay the same, so a scan reads and parses only sessions that changed. */
+	const scanned = new Map<string, { updatedAt: string; messageCount: number; problems: MissedProblem[] }>();
+
 	/** Missed problems in practice sessions that no import has handled yet and that have no
 	 * entry already (one restored from a backup, say). Busy sessions are left for later: the
 	 * practice agent may still be proposing an entry there. */
-	const scan = () => {
+	const scan = async () => {
+		const sessions = ctx.learning.listSessions().filter(session => session.kind === "practice");
+		const found: MissedProblem[] = [];
+		let busy = 0;
+		let parsed = 0;
+		for (const summary of sessions) {
+			if (summary.busy || summary.compacting) { busy++; continue; }
+			let cached = scanned.get(summary.id);
+			if (!cached || cached.updatedAt !== summary.updatedAt || cached.messageCount !== summary.messageCount) {
+				// Parsing is synchronous; let other work run between batches of sessions.
+				if (parsed > 0 && parsed % SCAN_BATCH === 0) {
+					await new Promise(resolve => setImmediate(resolve));
+					if (ctx.signal.aborted) throw new Error("Mistracker is not active.");
+				}
+				parsed++;
+				const session = readSession(summary.id);
+				if (!session) continue;
+				cached = { updatedAt: summary.updatedAt, messageCount: summary.messageCount, problems: findMissedProblems(session) };
+				scanned.set(summary.id, cached);
+			}
+			found.push(...cached.problems);
+		}
+		const listed = new Set(sessions.map(session => session.id));
+		for (const id of scanned.keys()) if (!listed.has(id)) scanned.delete(id);
 		const state = store.get();
 		const handled = new Set(Object.keys(state.imports));
 		for (const entry of Object.values(state.entries)) handled.add(problemKey(entry.chatId, entry.toolCallId));
-		const sessions = ctx.learning.listSessions().filter(session => session.kind === "practice");
-		const problems: MissedProblem[] = [];
-		let busy = 0;
-		for (const summary of sessions) {
-			if (summary.busy || summary.compacting) { busy++; continue; }
-			const session = readSession(summary.id);
-			if (!session) continue;
-			for (const problem of findMissedProblems(session)) if (!handled.has(problem.key)) problems.push(problem);
-		}
-		return { sessions: sessions.length, busy, problems };
+		return { sessions: sessions.length, busy, problems: found.filter(problem => !handled.has(problem.key)) };
 	};
 
 	const draftItem = (problem: MissedProblem, customStyle: string, style: string): JobItem => {
@@ -209,7 +229,7 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 
 	const operations = {
 		"scan-sessions": async () => {
-			const { sessions, busy, problems } = scan();
+			const { sessions, busy, problems } = await scan();
 			const model = problems.length ? await modelChoice() : { model: null, modelError: undefined };
 			return { sessions, busy, problems: problems.length, ...model };
 		},
@@ -217,7 +237,7 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 		"start-import": async () => {
 			if (job?.running) throw new Error("An import or rewrite is already running.");
 			const model = await resolveModel();
-			const { problems } = scan();
+			const { problems } = await scan();
 			const { customStyle } = store.get().settings;
 			const style = currentStyle();
 			return { job: startJob("import", problems.map(problem => draftItem(problem, customStyle, style)), model) };
