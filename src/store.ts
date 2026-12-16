@@ -155,15 +155,19 @@ export function renameSubject(state: StoreState, from: string, to: string, now: 
 	return moved;
 }
 
-/** Remove unsaved entries (pending, dismissed or deleted) last changed more than the
- * retention window ago. Saved entries, and imported drafts still waiting for review, are
- * never pruned. Returns the number removed. */
+/** Is this an unsaved entry (pending, dismissed or deleted) last changed more than the
+ * retention window ago? Saved entries, and imported drafts still waiting for review, never expire. */
+export function isExpired(entry: Entry, now: number): boolean {
+	if (entry.status === "saved" || (entry.status === "pending" && entry.origin === "import")) return false;
+	const changed = Date.parse(entry.updatedAt);
+	return !Number.isNaN(changed) && now - changed > UNDO_RETENTION_MS;
+}
+
+/** Remove expired entries. Returns the number removed. */
 export function pruneEntries(state: StoreState, now: number): number {
 	let removed = 0;
 	for (const [id, entry] of Object.entries(state.entries)) {
-		if (entry.status === "saved" || (entry.status === "pending" && entry.origin === "import")) continue;
-		const changed = Date.parse(entry.updatedAt);
-		if (Number.isNaN(changed) || now - changed <= UNDO_RETENTION_MS) continue;
+		if (!isExpired(entry, now)) continue;
 		delete state.entries[id];
 		removed++;
 	}
