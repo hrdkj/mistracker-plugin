@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DRAFT_WORKER, REWRITE_WORKER } from "../src/drafting.ts";
+import { DRAFT_WORKER, REWRITE_WORKER, checkRewrite } from "../src/drafting.ts";
 import { STORE_FILE, styleKey } from "../src/store.ts";
 import { fields, setup, type FakeSession } from "./helpers.ts";
 
@@ -225,4 +225,11 @@ test("cancel stops the running task and starts no more", async () => {
 	assert.equal(done.cancelled, true);
 	assert.equal(started.length, 1, "the second problem of the session never starts");
 	assert.deepEqual(await call("cancel-job"), { job: done }, "cancelling a finished job changes nothing");
+});
+
+test("a rewrite is checked field by field, without a subject or cause", () => {
+	const rewrite = { concept: " Concept ", whyHappened: "Why.", howToAvoid: "How." };
+	assert.deepEqual(checkRewrite(rewrite), { concept: "Concept", whyHappened: "Why.", howToAvoid: "How." });
+	assert.throws(() => checkRewrite({ ...rewrite, whyHappened: " " }), { message: "Why it happened is required." });
+	assert.throws(() => checkRewrite(null), { message: "Concept is required." });
 });
