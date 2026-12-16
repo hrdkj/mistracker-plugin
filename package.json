@@ -14,9 +14,12 @@
     "typecheck": "tsc -p tsconfig.browser.json && tsc -p tsconfig.node.json && tsc -p tsconfig.frontend-tests.json",
     "test": "tsx --test tests/*.test.ts",
     "package": "npm run build && node scripts/package.mjs",
-    "verify-zip": "tsx scripts/verify-zip.mjs"
+    "verify-zip": "tsx scripts/verify-zip.mjs",
+    "lint": "biome check",
+    "format": "biome format --write"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.9",
     "@types/node": "24.13.3",
     "esbuild": "0.28.2",
     "learnharness-plugin-api": "file:.sdk",

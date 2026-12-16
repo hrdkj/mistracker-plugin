@@ -1,6 +1,6 @@
 // Frontend code (dist/main.js) and the shared contract, with the DOM and no Node types.
 // The SDK's provider types reach @types/node through undici-types, so Node globals
-// such as Buffer and process still type-check here.
+// such as Buffer and process still type-check here; biome.json forbids them in these files.
 {
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
