@@ -7,6 +7,7 @@ import { createJobs } from "./jobs.ts";
 import { isExpired, openStore, outdatedEntries, pruneEntries, reviewEntries, savedEntries, savedSubjects, styleKey } from "./store.ts";
 import { createProposeTool } from "./tool.ts";
 import { updateOperations } from "./update.ts";
+import { isRecord } from "./util.ts";
 
 function modelInput(value: unknown): Settings["model"] {
 	if (value === null) return undefined;
@@ -69,8 +70,8 @@ export function activate(ctx: PluginBackendContext): void {
 	for (const name of Object.keys(handlers) as OperationName[]) {
 		ctx.handle(name, input => {
 			if (ctx.signal.aborted) throw new Error("Mistracker is not active.");
-			if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Expected an object input.");
-			return handlers[name](input as Record<string, unknown>);
+			if (!isRecord(input)) throw new Error("Expected an object input.");
+			return handlers[name](input);
 		});
 	}
 }

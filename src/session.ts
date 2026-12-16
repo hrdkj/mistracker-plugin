@@ -1,6 +1,7 @@
 /** Read practice problems from a saved session record.
  * Re-implements the host's pose scan (native `problem` calls and plugin problem
  * poses, counted only through clean results) using public record shapes. */
+import { asRecord } from "./util.ts";
 
 export interface Block { type?: string; id?: string; name?: string; arguments?: unknown; text?: string }
 export interface Message {
@@ -17,9 +18,13 @@ export interface Message {
 export const NATIVE_PROBLEM_TOOL = "problem";
 
 function statementOf(value: unknown): string | undefined {
-	if (!value || typeof value !== "object") return undefined;
-	const statement = (value as { statement?: unknown }).statement;
+	const statement = asRecord(value).statement;
 	return typeof statement === "string" && statement.trim() ? statement : undefined;
+}
+
+/** The content blocks of an assistant message; none for any other message. */
+export function blocksOf(message: Message | undefined): Block[] {
+	return message?.role === "assistant" && Array.isArray(message.content) ? (message.content as Block[]) : [];
 }
 
 /** Tool results by call id. */
@@ -52,9 +57,7 @@ export function poseStatement(block: Block, results: Map<string, Message>): stri
 export function findPose(messages: readonly unknown[], end = messages.length - 1, results = resultsById(messages as readonly Message[])): Pose | undefined {
 	const list = messages as readonly Message[];
 	for (let mi = Math.min(end, list.length - 1); mi >= 0; mi--) {
-		const message = list[mi];
-		if (message?.role !== "assistant" || !Array.isArray(message.content)) continue;
-		const blocks = message.content as Block[];
+		const blocks = blocksOf(list[mi]);
 		for (let bi = blocks.length - 1; bi >= 0; bi--) {
 			const statement = poseStatement(blocks[bi]!, results);
 			if (statement) return { index: mi, callId: blocks[bi]!.id!, statement };

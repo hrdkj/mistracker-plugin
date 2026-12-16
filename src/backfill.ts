@@ -1,7 +1,8 @@
 /** Find concluded practice problems in saved sessions that deserve a mistake entry,
  * and render the part of the transcript a drafter needs to write one. */
 import { MISS_CLASS_CAUSES, TOOL_NAME, type Cause } from "./contract.ts";
-import { NATIVE_PROBLEM_TOOL, findPose, poseStatement, resultsById, type Block, type Message } from "./session.ts";
+import { NATIVE_PROBLEM_TOOL, blocksOf, findPose, poseStatement, resultsById, type Block, type Message } from "./session.ts";
+import { asRecord } from "./util.ts";
 
 export const CONCLUDE_TOOL = "conclude";
 /** Custom messages that carry the learner's own words. */
@@ -45,10 +46,6 @@ function isoOf(value: unknown): string | undefined {
 	return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
-function blocksOf(message: Message | undefined): Block[] {
-	return message?.role === "assistant" && Array.isArray(message.content) ? (message.content as Block[]) : [];
-}
-
 /** Every conclude call with a clean result, in transcript order. */
 function conclusions(list: readonly Message[], results: Map<string, Message>): Conclusion[] {
 	const found: Conclusion[] = [];
@@ -57,7 +54,7 @@ function conclusions(list: readonly Message[], results: Map<string, Message>): C
 			if (block?.type !== "toolCall" || block.name !== CONCLUDE_TOOL || typeof block.id !== "string") continue;
 			const result = results.get(block.id);
 			if (!result || result.isError || result.toolName !== CONCLUDE_TOOL) continue;
-			const args = block.arguments && typeof block.arguments === "object" ? (block.arguments as Record<string, unknown>) : {};
+			const args = asRecord(block.arguments);
 			found.push({ index, callId: block.id, args });
 		}
 	});
@@ -107,17 +104,14 @@ function messageText(content: unknown): string {
 function renderPieces(messages: readonly Message[], results: Map<string, Message>): string[] {
 	const pieces: string[] = [];
 	for (const message of messages) {
-		if (message?.role === "user") {
-			const body = messageText(message.content);
-			if (body.trim()) pieces.push(`Learner: ${clip(body)}`);
-		} else if (message?.role === "custom" && LEARNER_MESSAGES.has(message.customType ?? "")) {
+		if (message?.role === "user" || (message?.role === "custom" && LEARNER_MESSAGES.has(message.customType ?? ""))) {
 			const body = messageText(message.content);
 			if (body.trim()) pieces.push(`Learner: ${clip(body)}`);
 		} else if (message?.role === "assistant") {
 			for (const block of blocksOf(message)) {
 				if (block?.type === "text" && block.text?.trim()) pieces.push(`Tutor: ${clip(block.text)}`);
 				if (block?.type !== "toolCall") continue;
-				const args = (block.arguments && typeof block.arguments === "object" ? block.arguments : {}) as Record<string, unknown>;
+				const args = asRecord(block.arguments);
 				const statement = poseStatement(block, results);
 				if (statement) {
 					const solution = block.name === NATIVE_PROBLEM_TOOL ? text(args.modelSolution) : "";

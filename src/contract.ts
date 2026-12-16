@@ -1,4 +1,5 @@
 /** Shared, browser-safe entry shapes and validation for Mistracker. */
+import { isRecord } from "./util.ts";
 
 export const TOOL_NAME = "propose_mistake";
 export const CHANGED_TOPIC = "changed";
@@ -150,11 +151,10 @@ export function validateField<K extends keyof EntryFields>(key: K, value: unknow
 
 /** Validate a complete set of fields; returns trimmed values or throws a readable error. */
 export function validateFields(value: unknown): EntryFields {
-	if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Entry fields must be an object.");
-	const input = value as Record<string, unknown>;
+	if (!isRecord(value)) throw new Error("Entry fields must be an object.");
 	const out: Partial<EntryFields> = {};
-	for (const key of TEXT_FIELDS) out[key] = validateField(key, input[key]);
-	out.cause = validateField("cause", input.cause);
+	for (const key of TEXT_FIELDS) out[key] = validateField(key, value[key]);
+	out.cause = validateField("cause", value.cause);
 	return out as EntryFields;
 }
 
@@ -164,10 +164,10 @@ export const validateSubject = (value: unknown): string => validateField("subjec
 /** Validate a partial edit merged onto existing fields. */
 export function mergeFields(current: EntryFields, edits: unknown): EntryFields {
 	if (edits === undefined) return validateFields(current);
-	if (!edits || typeof edits !== "object" || Array.isArray(edits)) throw new Error("Edits must be an object.");
+	if (!isRecord(edits)) throw new Error("Edits must be an object.");
 	const allowed = new Set<string>([...TEXT_FIELDS, "cause"]);
 	for (const key of Object.keys(edits)) if (!allowed.has(key)) throw new Error(`Unknown field: ${key}.`);
-	return validateFields({ ...current, ...(edits as object) });
+	return validateFields({ ...current, ...edits });
 }
 
 export function pickFields(entry: EntryFields): EntryFields {

@@ -6,6 +6,7 @@ import { FIELD_LABELS, JOB_TOPIC, type Entry, type EntryFields, type Handlers, t
 import { findMissedProblems, problemForEntry, problemKey, type MissedProblem, type ProblemContext, type SessionRecord } from "./backfill.ts";
 import { DRAFT_WORKER, REWRITE_WORKER, checkDraft, checkRewrite, draftPrompt, rewritePrompt, type DraftInput, type RewriteInput } from "./drafting.ts";
 import { entryStyle, knownSubjects, outdatedEntries, sessionSubjects, styleKey, type Store } from "./store.ts";
+import { errorText } from "./util.ts";
 
 /** Model tasks run at once during an import or rewrite. */
 const CONCURRENCY = 3;
@@ -17,8 +18,6 @@ const SCAN_BATCH = 10;
 /** Has the entry changed since `before`? Compares the text too, in case two changes share a timestamp. */
 const edited = (current: Entry, before: Entry) =>
 	current.updatedAt !== before.updatedAt || (Object.keys(FIELD_LABELS) as (keyof EntryFields)[]).some(key => current[key] !== before[key]);
-
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** One model task of a job, with how to store its result. */
 interface JobItem {
@@ -52,7 +51,7 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 
 	const modelChoice = async (): Promise<ModelChoice> => {
 		try { return { model: (await resolveModel()).name, modelError: undefined }; }
-		catch (error) { return { model: null, modelError: messageOf(error) }; }
+		catch (error) { return { model: null, modelError: errorText(error) }; }
 	};
 
 	/** The one job that may run at a time; kept after it ends to show its summary. */
@@ -82,7 +81,7 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 			} catch (error) {
 				if (ctx.signal.aborted) return;
 				status.failed++;
-				status.error = messageOf(error);
+				status.error = errorText(error);
 			}
 			status.done++;
 			notifyJob();

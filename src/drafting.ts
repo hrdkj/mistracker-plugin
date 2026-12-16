@@ -5,6 +5,7 @@ import { validateField, validateFields, type Cause, type Entry, type EntryFields
 import type { ProblemContext } from "./backfill.ts";
 import { WHEN_RULES, WRITING_RULES, customStyleSection } from "./instructions.ts";
 import { DRAFT_RESULT_SCHEMA, REWRITE_RESULT_SCHEMA } from "./schema.ts";
+import { asRecord } from "./util.ts";
 
 type WorkerDefinition = Parameters<PluginBackendContext["workers"]["register"]>[0];
 
@@ -55,7 +56,7 @@ export function checkDraft(result: unknown, input: DraftInput): EntryFields | nu
 
 /** Check a rewrite result; throws feedback the model can act on. Returns trimmed fields. */
 export function checkRewrite(result: unknown): RewriteFields {
-	const input = (result && typeof result === "object" ? result : {}) as Record<string, unknown>;
+	const input = asRecord(result);
 	return {
 		concept: validateField("concept", input.concept),
 		whyHappened: validateField("whyHappened", input.whyHappened),

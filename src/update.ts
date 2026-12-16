@@ -5,6 +5,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import type { PluginBackendContext } from "learnharness-plugin-api";
 import type { Handlers } from "./contract.ts";
+import { errorText } from "./util.ts";
 
 export const RELEASES_API = "https://api.github.com/repos/hrdkj/mistracker-plugin/releases/latest";
 const PLUGIN_ID = "mistracker";
@@ -181,7 +182,7 @@ export function swapDist(distDirectory: string, files: Map<string, Buffer>): voi
 			try { fs.renameSync(previous, distDirectory); }
 			catch (rollbackError) {
 				keepStage = true;
-				throw new Error(`Update failed and the old version could not be put back. It is kept at ${previous}: ${(rollbackError as Error).message}`, { cause: error });
+				throw new Error(`Update failed and the old version could not be put back. It is kept at ${previous}: ${errorText(rollbackError)}`, { cause: error });
 			}
 		}
 		throw error;

@@ -2,6 +2,7 @@
 import { problemKey } from "./backfill.ts";
 import { validateFields, type Entry } from "./contract.ts";
 import { savedEntries, savedSubjects, type StoreState } from "./store.ts";
+import { asRecord, errorText } from "./util.ts";
 
 export const EXPORT_FORMAT = "mistracker-export";
 export const EXPORT_VERSION = 1;
@@ -63,14 +64,14 @@ export function parseJsonExport(raw: string, now = new Date()): Entry[] {
 	const stamp = now.toISOString();
 	const seen = new Set<string>();
 	return value.entries.map((item, index) => {
-		const input = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
+		const input = asRecord(item);
 		const id = input.id;
 		if (typeof id !== "string" || !id.trim()) throw new Error(`Entry ${index + 1} has no id. Nothing was imported.`);
 		if (!ENTRY_ID.test(id)) throw new Error(`Entry ${index + 1} has an invalid id. Nothing was imported.`);
 		if (seen.has(id)) throw new Error(`Entry ${index + 1} repeats an id. Nothing was imported.`);
 		seen.add(id);
 		let fields;
-		try { fields = validateFields(input); } catch (error) { throw new Error(`Entry ${index + 1}: ${(error as Error).message} Nothing was imported.`); }
+		try { fields = validateFields(input); } catch (error) { throw new Error(`Entry ${index + 1}: ${errorText(error)} Nothing was imported.`); }
 		const createdAt = isoDate(input.createdAt, stamp);
 		const updatedAt = isoDate(input.updatedAt, createdAt);
 		return {
