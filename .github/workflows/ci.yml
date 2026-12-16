@@ -35,6 +35,9 @@ jobs:
             exit 1
           fi
       - uses: ./mistracker/.github/actions/setup
+      - name: Lint
+        working-directory: mistracker
+        run: npm run lint -- --reporter=github
       - name: Typecheck
         working-directory: mistracker
         run: npm run typecheck

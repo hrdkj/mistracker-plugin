@@ -15,7 +15,7 @@
     "test": "tsx --test tests/*.test.ts",
     "package": "npm run build && node scripts/package.mjs",
     "verify-zip": "tsx scripts/verify-zip.mjs",
-    "lint": "biome check",
+    "lint": "biome check --error-on-warnings",
     "format": "biome format --write"
   },
   "devDependencies": {
