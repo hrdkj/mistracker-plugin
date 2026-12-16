@@ -1,30 +1,22 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { checkForUpdate, compareVersions, distFromZip, installUpdate, readZip, swapDist, type Fetch } from "../src/update.ts";
 import { setup, tempDir } from "./helpers.ts";
+import { writeZip } from "./zip.ts";
 
 const temp = () => tempDir("mistracker-update-");
 const FLOOR = "0.6.0";
 const options = { floor: FLOOR };
 
-/** Build a release-shaped zip (mistracker/dist/...) with the system zip tool. */
+/** Build a release-shaped zip (mistracker/dist/...); names starting with ../ go outside dist/. */
 function releaseZip(version: string, options: { stored?: boolean; extra?: Record<string, string>; manifest?: object } = {}): Buffer {
-	const stage = temp();
-	const dist = path.join(stage, "mistracker", "dist");
-	fs.mkdirSync(dist, { recursive: true });
 	const manifest = options.manifest ?? { id: "mistracker", version, minAppVersion: FLOOR, main: "main.js", backend: "backend.cjs", styles: "styles.css" };
 	const files: Record<string, string> = { "manifest.json": JSON.stringify(manifest), "main.js": `// main ${version}\n`.repeat(50), "backend.cjs": `// backend ${version}\n`, "styles.css": "", ...options.extra };
-	for (const [name, content] of Object.entries(files)) {
-		fs.mkdirSync(path.dirname(path.join(stage, name.startsWith("../") ? name.slice(3) : path.join("mistracker/dist", name))), { recursive: true });
-		fs.writeFileSync(name.startsWith("../") ? path.join(stage, name.slice(3)) : path.join(dist, name), content);
-	}
-	const zip = path.join(stage, "out.zip");
-	execFileSync("zip", ["-r", "-X", "-q", ...(options.stored ? ["-0"] : []), zip, "."], { cwd: stage });
-	return fs.readFileSync(zip);
+	const entries = Object.fromEntries(Object.entries(files).map(([name, content]) => [name.startsWith("../") ? name.slice(3) : `mistracker/dist/${name}`, content]));
+	return writeZip(entries, { stored: options.stored });
 }
 
 function installed(version = "0.3.0") {
