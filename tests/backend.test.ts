@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { PluginBackendContext } from "learnharness-plugin-api";
 import { activate } from "../src/backend.ts";
-import { STORE_FILE, V1_BACKUP_FILE } from "../src/store.ts";
+import { STORE_FILE, V1_BACKUP_FILE, openStore } from "../src/store.ts";
 import { latestProblemStatement } from "../src/session.ts";
 import { fields, setup, tempDir } from "./helpers.ts";
 
@@ -288,4 +288,15 @@ test("entry operations never read inherited properties as entries", async () => 
 		await assert.rejects(async () => call("restore-entry", { id }), { message: "That entry no longer exists." });
 		await assert.rejects(async () => call("update-entry", { id, edits: {} }), { message: "That entry no longer exists." });
 	}
+});
+
+test("a failed save reports why, keeps the old state and leaves no temporary file", () => {
+	const dataDirectory = tempDir();
+	const store = openStore(dataDirectory);
+	const file = path.join(dataDirectory, STORE_FILE);
+	// A non-empty folder where the data file goes makes the final rename fail.
+	fs.mkdirSync(path.join(file, "blocker"), { recursive: true });
+	assert.throws(() => store.change(state => { state.settings.customStyle = "Short."; }), (error: NodeJS.ErrnoException) => typeof error.code === "string" && error.code !== "ENOENT");
+	assert.equal(store.get().revision, 0);
+	assert.deepEqual(fs.readdirSync(dataDirectory), [STORE_FILE]);
 });

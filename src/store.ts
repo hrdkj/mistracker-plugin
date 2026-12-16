@@ -71,9 +71,11 @@ function atomicWrite(file: string, content: string): void {
 		fs.closeSync(fd);
 		fd = undefined;
 		fs.renameSync(temporary, file);
-	} finally {
-		if (fd !== undefined) fs.closeSync(fd);
-		try { fs.unlinkSync(temporary); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+	} catch (error) {
+		// Clean up as far as possible, but report why the write failed, not why cleanup did.
+		try { if (fd !== undefined) fs.closeSync(fd); } catch {}
+		try { fs.unlinkSync(temporary); } catch {}
+		throw error;
 	}
 }
 
