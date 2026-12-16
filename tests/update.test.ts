@@ -3,12 +3,11 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { checkForUpdate, compareVersions, distFromZip, installUpdate, readZip, swapDist, type Fetch } from "../src/update.ts";
-import { setup } from "./helpers.ts";
+import { setup, tempDir } from "./helpers.ts";
 
-const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), "mistracker-update-"));
+const temp = () => tempDir("mistracker-update-");
 const FLOOR = "0.6.0";
 const options = { floor: FLOOR };
 

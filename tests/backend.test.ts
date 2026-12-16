@@ -2,13 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import type { PluginBackendContext } from "learnharness-plugin-api";
 import { activate } from "../src/backend.ts";
 import { STORE_FILE, V1_BACKUP_FILE } from "../src/store.ts";
 import { latestProblemStatement } from "../src/session.ts";
-import { fields, setup } from "./helpers.ts";
+import { fields, setup, tempDir } from "./helpers.ts";
 
 test("registers practice-only instructions and tool", () => {
 	const { registrations, tool } = setup();
@@ -77,7 +76,7 @@ test("undo restores dismissed proposals to pending and deleted entries to saved"
 });
 
 test("startup prunes pending, dismissed and deleted entries older than 7 days", () => {
-	const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "mistracker-test-"));
+	const dataDirectory = tempDir();
 	const file = path.join(dataDirectory, STORE_FILE);
 	const day = 24 * 60 * 60 * 1000;
 	const ago = (days: number) => new Date(Date.now() - days * day).toISOString();
@@ -122,7 +121,7 @@ test("unknown session still records the proposal", async () => {
 });
 
 test("store refuses unsupported data without changing it", () => {
-	const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "mistracker-test-"));
+	const dataDirectory = tempDir();
 	const file = path.join(dataDirectory, STORE_FILE);
 	fs.writeFileSync(file, JSON.stringify({ version: 3, revision: 0, entries: {} }));
 	const ctx = { dataDirectory, signal: new AbortController().signal } as unknown as PluginBackendContext;
@@ -131,7 +130,7 @@ test("store refuses unsupported data without changing it", () => {
 });
 
 function v1Directory(pairs: Record<string, [string, string]>) {
-	const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "mistracker-test-"));
+	const dataDirectory = tempDir();
 	const now = new Date().toISOString();
 	const entries = Object.fromEntries(Object.entries(pairs).map(([id, [missClass, mistakeType]]) => {
 		const { cause: _, ...rest } = fields;

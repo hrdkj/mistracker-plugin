@@ -2,11 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { DRAFT_WORKER, REWRITE_WORKER, checkRewrite } from "../src/drafting.ts";
 import { STORE_FILE, styleKey } from "../src/store.ts";
-import { fields, setup, type FakeSession } from "./helpers.ts";
+import { fields, setup, tempDir, type FakeSession } from "./helpers.ts";
 
 const pose = (id: string, statement: string) => [
 	{ role: "assistant", content: [{ type: "toolCall", id, name: "problem", arguments: { statement, modelSolution: `Reference for ${id}` } }] },
@@ -101,7 +100,7 @@ test("a failed draft is not recorded, so the next import retries it", async () =
 });
 
 test("imported drafts waiting for review survive the 7-day pruning", () => {
-	const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "mistracker-test-"));
+	const dataDirectory = tempDir();
 	const old = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
 	const entry = (id: string, extra: object) => ({ ...fields, id, status: "pending", chatId: "s1", sessionTitle: "", problemStatement: "", toolCallId: id, createdAt: old, updatedAt: old, ...extra });
 	fs.writeFileSync(path.join(dataDirectory, STORE_FILE), JSON.stringify({ version: 2, revision: 1, entries: { imported: entry("imported", { origin: "import" }), agent: entry("agent", {}), gone: entry("gone", { origin: "import", status: "dismissed" }) } }));
@@ -253,7 +252,7 @@ test("restoring a JSON backup on a fresh data folder does not draft its imported
 });
 
 test("scan skips a problem that already has an entry, even with no import record", async () => {
-	const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "mistracker-test-"));
+	const dataDirectory = tempDir();
 	const now = new Date().toISOString();
 	const entry = { ...fields, id: "restored", status: "saved", origin: "import", chatId: "s1", sessionTitle: "", problemStatement: "", toolCallId: "c1", createdAt: now, updatedAt: now };
 	fs.writeFileSync(path.join(dataDirectory, STORE_FILE), JSON.stringify({ version: 2, revision: 1, entries: { restored: entry } }));

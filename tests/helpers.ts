@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { after } from "node:test";
 import type { PluginBackendContext } from "learnharness-plugin-api";
 import { activate } from "../src/backend.ts";
 
@@ -47,7 +48,19 @@ export const defaultCatalog = {
 	providers: [],
 };
 
-export function setup(dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "mistracker-test-")), options: HostOptions = {}) {
+const tempDirs: string[] = [];
+after(() => {
+	for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+/** A new empty folder under the system temp folder, removed when the test file finishes. */
+export function tempDir(prefix = "mistracker-test-"): string {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+	tempDirs.push(dir);
+	return dir;
+}
+
+export function setup(dataDirectory = tempDir(), options: HostOptions = {}) {
 	const sessions = options.sessions ?? [practiceSession as FakeSession];
 	const handlers = new Map<string, (input: unknown) => unknown>();
 	const emitted: string[] = [];
