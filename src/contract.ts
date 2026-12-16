@@ -13,10 +13,10 @@ export type Cause = (typeof CAUSES)[number];
 
 /** Meaning of each cause, shown to the agent with the conclude miss class it follows from. */
 export const CAUSE_MEANINGS: Record<Cause, string> = {
-	"Misconception": "the idea itself was wrong in their head (conclude: structural)",
+	Misconception: "the idea itself was wrong in their head (conclude: structural)",
 	"Mix-up": "a similar but wrong idea won over the right one (conclude: discrimination)",
 	"Never learned": "they never learned the fact, formula or method (conclude: cue)",
-	"Forgot": "they learned it but could not recall it (conclude: cue)",
+	Forgot: "they learned it but could not recall it (conclude: cue)",
 	"Didn't apply": "they knew it but did not see that this problem needed it (conclude: cue)",
 	"Wrong steps": "right idea, carried out wrongly (conclude: execution)",
 	"Better method": "they solved it correctly, but with a clearly worse method than the standard one the problem was built around (no miss)",
@@ -34,10 +34,10 @@ export const MISS_CLASS_CAUSES: Record<string, readonly Cause[]> = {
 export type CauseGroup = "idea" | "recall" | "steps" | "method";
 
 export const CAUSE_GROUPS: Record<Cause, CauseGroup> = {
-	"Misconception": "idea",
+	Misconception: "idea",
 	"Mix-up": "idea",
 	"Never learned": "recall",
-	"Forgot": "recall",
+	Forgot: "recall",
 	"Didn't apply": "recall",
 	"Wrong steps": "steps",
 	"Better method": "method",
@@ -193,10 +193,16 @@ export interface JobStatus {
 	error?: string;
 }
 
-export interface ExportFile { filename: string; content: string }
+export interface ExportFile {
+	filename: string;
+	content: string;
+}
 
 /** A model the backend can use, or why it can't use one. */
-export interface ModelChoice { model: string | null; modelError?: string }
+export interface ModelChoice {
+	model: string | null;
+	modelError?: string;
+}
 
 type NoInput = Record<string, never>;
 type EntryResult = { entry: Entry };

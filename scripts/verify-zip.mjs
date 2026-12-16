@@ -19,9 +19,9 @@ const dist = distFromZip(fs.readFileSync(zipPath), pkg.version, manifest.minAppV
 const packaged = JSON.parse(String(dist.get("manifest.json")));
 if (!isDeepStrictEqual(packaged, manifest)) throw new Error(`${zipPath} has a different manifest.json than the source.`);
 for (const key of ["main", "backend", "styles"]) {
-  if (typeof packaged[key] !== "string") throw new Error(`The packaged manifest has no ${key} file.`);
+	if (typeof packaged[key] !== "string") throw new Error(`The packaged manifest has no ${key} file.`);
 }
 for (const file of ["LICENSE", "README.md"]) {
-  if (!dist.has(file)) throw new Error(`${zipPath} is missing mistracker/dist/${file}.`);
+	if (!dist.has(file)) throw new Error(`${zipPath} is missing mistracker/dist/${file}.`);
 }
 console.log(`Verified ${zipPath}: ${dist.size} files, mistracker ${packaged.version}, needs LearnHarness ${packaged.minAppVersion}.`);

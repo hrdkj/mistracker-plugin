@@ -22,11 +22,15 @@ export interface ReviewOptions {
 
 let sectionCount = 0;
 
-const rewriteFields = (entry: Entry): EntryFields => ({ ...pickFields(entry), ...(entry.rewrite ? { concept: entry.rewrite.concept, whyHappened: entry.rewrite.whyHappened, howToAvoid: entry.rewrite.howToAvoid } : {}) });
+const rewriteFields = (entry: Entry): EntryFields => ({
+	...pickFields(entry),
+	...(entry.rewrite ? { concept: entry.rewrite.concept, whyHappened: entry.rewrite.whyHappened, howToAvoid: entry.rewrite.howToAvoid } : {}),
+});
 
 export function renderReview(ctx: PluginFrontendContext, doc: Document, signal: AbortSignal, options: ReviewOptions): HTMLElement | undefined {
-	const items = [...options.review, ...[...options.dismissed.values()].filter(entry => !options.review.some(item => item.id === entry.id))]
-		.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+	const items = [...options.review, ...[...options.dismissed.values()].filter(entry => !options.review.some(item => item.id === entry.id))].sort((a, b) =>
+		b.createdAt.localeCompare(a.createdAt),
+	);
 	if (!items.length) return undefined;
 	const section = el(doc, "section", "mt-review");
 	const waiting = options.review.length;
@@ -47,43 +51,54 @@ export function renderReview(ctx: PluginFrontendContext, doc: Document, signal: 
 		body.hidden = !open;
 	};
 	setOpen(options.open);
-	toggle.addEventListener("click", () => {
-		const open = body.hidden;
-		setOpen(open);
-		options.onToggle(open);
-	}, { signal });
+	toggle.addEventListener(
+		"click",
+		() => {
+			const open = body.hidden;
+			setOpen(open);
+			options.onToggle(open);
+		},
+		{ signal },
+	);
 	const heading = el(doc, "h2", "mt-review-heading");
 	heading.append(toggle);
 	section.append(heading, body);
-	const markdown = (container: HTMLElement, text: string) => { ctx.ui.mountMarkdown(container, { text }, { signal }); };
+	const markdown = (container: HTMLElement, text: string) => {
+		ctx.ui.mountMarkdown(container, { text }, { signal });
+	};
 
 	/** Edit in a dialog, so progress refreshes of the library do not reset what is typed. */
 	const openEditor = (entry: Entry, isRewrite: boolean) => {
-		const handle = ctx.ui.openDialog({
-			title: isRewrite ? "Edit rewrite" : "Edit imported mistake",
-			content: (body, dialogSignal) => {
-				const box = el(doc, "div", "mt-root mt-dialog");
-				box.append(el(doc, "h2", "mt-dialog-title", isRewrite ? "Edit rewrite" : "Edit imported mistake"));
-				const form = createEntryForm(doc, isRewrite ? rewriteFields(entry) : pickFields(entry), options.subjects);
-				const error = el(doc, "p", "mt-error");
-				const actions = el(doc, "div", "mt-actions");
-				box.append(form.element, error, actions);
-				body.append(box);
-				button(ctx, actions, dialogSignal, {
-					label: "Save",
-					onClick: async () => {
-						try {
-							await call(ctx, isRewrite ? "accept-rewrite" : "save-proposal", { id: entry.id, edits: form.read() });
-							handle.dispose();
-							options.reload();
-						} catch (failure) { error.textContent = errorText(failure); }
-					},
-				});
-				button(ctx, actions, dialogSignal, { label: "Cancel", variant: "ghost", onClick: () => handle.dispose() });
-				form.focus();
-				return () => box.remove();
+		const handle = ctx.ui.openDialog(
+			{
+				title: isRewrite ? "Edit rewrite" : "Edit imported mistake",
+				content: (body, dialogSignal) => {
+					const box = el(doc, "div", "mt-root mt-dialog");
+					box.append(el(doc, "h2", "mt-dialog-title", isRewrite ? "Edit rewrite" : "Edit imported mistake"));
+					const form = createEntryForm(doc, isRewrite ? rewriteFields(entry) : pickFields(entry), options.subjects);
+					const error = el(doc, "p", "mt-error");
+					const actions = el(doc, "div", "mt-actions");
+					box.append(form.element, error, actions);
+					body.append(box);
+					button(ctx, actions, dialogSignal, {
+						label: "Save",
+						onClick: async () => {
+							try {
+								await call(ctx, isRewrite ? "accept-rewrite" : "save-proposal", { id: entry.id, edits: form.read() });
+								handle.dispose();
+								options.reload();
+							} catch (failure) {
+								error.textContent = errorText(failure);
+							}
+						},
+					});
+					button(ctx, actions, dialogSignal, { label: "Cancel", variant: "ghost", onClick: () => handle.dispose() });
+					form.focus();
+					return () => box.remove();
+				},
 			},
-		}, { signal: options.viewSignal });
+			{ signal: options.viewSignal },
+		);
 	};
 
 	const renderItem = (entry: Entry): HTMLElement => {
@@ -94,7 +109,9 @@ export function renderReview(ctx: PluginFrontendContext, doc: Document, signal: 
 				const result = await call(ctx, operation, input);
 				after?.(result.entry);
 				options.reload();
-			} catch (failure) { error.textContent = errorText(failure); }
+			} catch (failure) {
+				error.textContent = errorText(failure);
+			}
 		};
 
 		if (options.dismissed.has(entry.id) && entry.status === "dismissed") {
@@ -103,7 +120,11 @@ export function renderReview(ctx: PluginFrontendContext, doc: Document, signal: 
 			const concept = el(doc, "span", "mt-muted mt-inline-md");
 			markdown(concept, entry.concept);
 			line.append(el(doc, "span", "mt-status", "Dismissed"), el(doc, "span", "mt-muted", " · "), concept);
-			button(ctx, line, signal, { label: "Undo", variant: "link", onClick: () => run("restore-entry", { id: entry.id }, () => options.dismissed.delete(entry.id)) });
+			button(ctx, line, signal, {
+				label: "Undo",
+				variant: "link",
+				onClick: () => run("restore-entry", { id: entry.id }, () => options.dismissed.delete(entry.id)),
+			});
 			card.append(line, error);
 			return card;
 		}
@@ -119,7 +140,10 @@ export function renderReview(ctx: PluginFrontendContext, doc: Document, signal: 
 
 		if (isRewrite) {
 			const compare = el(doc, "div", "mt-compare");
-			for (const [label, fields] of [["Current", pickFields(entry)], ["Suggested", rewriteFields(entry)]] as const) {
+			for (const [label, fields] of [
+				["Current", pickFields(entry)],
+				["Suggested", rewriteFields(entry)],
+			] as const) {
 				const column = el(doc, "div", "mt-compare-column");
 				column.append(el(doc, "div", "mt-field-label", label), renderFields(doc, fields, markdown));
 				compare.append(column);
@@ -146,7 +170,11 @@ export function renderReview(ctx: PluginFrontendContext, doc: Document, signal: 
 		} else {
 			button(ctx, actions, signal, { label: "Save", onClick: () => run("save-proposal", { id: entry.id }) });
 			button(ctx, actions, signal, { label: "Edit", variant: "outline", onClick: edit });
-			button(ctx, actions, signal, { label: "Dismiss", variant: "ghost", onClick: () => run("dismiss-proposal", { id: entry.id }, dismissed => options.dismissed.set(dismissed.id, dismissed)) });
+			button(ctx, actions, signal, {
+				label: "Dismiss",
+				variant: "ghost",
+				onClick: () => run("dismiss-proposal", { id: entry.id }, dismissed => options.dismissed.set(dismissed.id, dismissed)),
+			});
 		}
 		return card;
 	};

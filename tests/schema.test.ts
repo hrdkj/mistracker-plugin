@@ -4,7 +4,7 @@ import type { Static } from "typebox";
 import { CAUSES, type EntryFields, type RewriteFields } from "../src/contract.ts";
 import { DRAFT_RESULT_SCHEMA, ENTRY_PARAMETERS, REWRITE_RESULT_SCHEMA } from "../src/schema.ts";
 
-type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 
 test("the schemas type as the entry shapes they describe", () => {
 	// Fails to type-check if a schema and its entry shape drift apart.

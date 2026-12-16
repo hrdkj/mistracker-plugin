@@ -4,7 +4,11 @@ import { findMissedProblems, joinTranscript, problemForEntry } from "../src/back
 import { practiceInstructions, PRACTICE_INSTRUCTIONS } from "../src/instructions.ts";
 
 test("long transcripts keep the problem and the end, where the verdict is", () => {
-	const pieces = ["Tutor posed the problem:\nP", ...Array.from({ length: 50 }, (_, i) => `Learner: attempt ${i} ${"x".repeat(100)}`), "Tutor concluded the problem. Verdict: V"];
+	const pieces = [
+		"Tutor posed the problem:\nP",
+		...Array.from({ length: 50 }, (_, i) => `Learner: attempt ${i} ${"x".repeat(100)}`),
+		"Tutor concluded the problem. Verdict: V",
+	];
 	const text = joinTranscript(pieces, 1200);
 	assert.ok(text.length <= 1200);
 	assert.match(text, /^Tutor posed the problem:\nP\n\n\[… \d+ earlier messages omitted …\]/);
@@ -18,10 +22,21 @@ test("plugin problem poses and submissions are read like native ones", () => {
 		title: "Code",
 		messages: [
 			{ role: "assistant", content: [{ type: "toolCall", id: "k1", name: "coding_problem", arguments: {} }] },
-			{ role: "toolResult", toolCallId: "k1", toolName: "coding_problem", isError: false, details: { pluginProblem: { input: { statement: "Reverse a list." } } } },
+			{
+				role: "toolResult",
+				toolCallId: "k1",
+				toolName: "coding_problem",
+				isError: false,
+				details: { pluginProblem: { input: { statement: "Reverse a list." } } },
+			},
 			{ role: "custom", customType: "plugin-problem-submission", content: "return l.sort()" },
 			{ role: "custom", customType: "practice-next", content: "[NEXT PROBLEM]" },
-			{ role: "assistant", content: [{ type: "toolCall", id: "c1", name: "conclude", arguments: { outcome: "movedOn", missClass: "execution", verdict: "Sorted instead of reversed." } }] },
+			{
+				role: "assistant",
+				content: [
+					{ type: "toolCall", id: "c1", name: "conclude", arguments: { outcome: "movedOn", missClass: "execution", verdict: "Sorted instead of reversed." } },
+				],
+			},
 			{ role: "toolResult", toolCallId: "c1", toolName: "conclude", isError: false },
 		],
 	};

@@ -80,7 +80,17 @@ test("startup prunes pending, dismissed and deleted entries older than 7 days", 
 	const file = path.join(dataDirectory, STORE_FILE);
 	const day = 24 * 60 * 60 * 1000;
 	const ago = (days: number) => new Date(Date.now() - days * day).toISOString();
-	const entry = (id: string, status: string, updatedAt: string) => ({ ...fields, id, status, chatId: "chat1", sessionTitle: "", problemStatement: "", toolCallId: id, createdAt: ago(30), updatedAt });
+	const entry = (id: string, status: string, updatedAt: string) => ({
+		...fields,
+		id,
+		status,
+		chatId: "chat1",
+		sessionTitle: "",
+		problemStatement: "",
+		toolCallId: id,
+		createdAt: ago(30),
+		updatedAt,
+	});
 	const entries = {
 		oldDismissed: entry("oldDismissed", "dismissed", ago(8)),
 		oldDeleted: entry("oldDeleted", "deleted", ago(8)),
@@ -91,7 +101,16 @@ test("startup prunes pending, dismissed and deleted entries older than 7 days", 
 		freshPending: entry("freshPending", "pending", ago(6)),
 	};
 	fs.writeFileSync(file, JSON.stringify({ version: 2, revision: 5, entries }));
-	const ctx = { dataDirectory, signal: new AbortController().signal, cleanup: () => {}, workers: { register: () => () => {} }, registerInstructions: () => {}, registerTools: () => {}, handle: () => {}, events: { emit: () => {} } } as unknown as PluginBackendContext;
+	const ctx = {
+		dataDirectory,
+		signal: new AbortController().signal,
+		cleanup: () => {},
+		workers: { register: () => () => {} },
+		registerInstructions: () => {},
+		registerTools: () => {},
+		handle: () => {},
+		events: { emit: () => {} },
+	} as unknown as PluginBackendContext;
 	activate(ctx);
 	const stored = JSON.parse(fs.readFileSync(file, "utf8"));
 	assert.deepEqual(Object.keys(stored.entries).sort(), ["freshDeleted", "freshDismissed", "freshPending", "oldSaved"]);
@@ -109,7 +128,9 @@ test("rejects invalid fields", async () => {
 	await assert.rejects(async () => call("save-proposal", { id, edits: { bogus: 1 } }), /Unknown field/);
 	await assert.rejects(async () => call("save-proposal", { id, edits: { subject: "x".repeat(81) } }), { message: "Subject must be at most 80 characters." });
 	await assert.rejects(async () => call("save-proposal", { id, edits: { whyHappened: "" } }), { message: "Why it happened is required." });
-	await assert.rejects(async () => call("save-proposal", { id, edits: { howToAvoid: "x".repeat(2001) } }), { message: "How to avoid must be at most 2000 characters." });
+	await assert.rejects(async () => call("save-proposal", { id, edits: { howToAvoid: "x".repeat(2001) } }), {
+		message: "How to avoid must be at most 2000 characters.",
+	});
 });
 
 test("unknown session still records the proposal", async () => {
@@ -132,10 +153,27 @@ test("store refuses unsupported data without changing it", () => {
 function v1Directory(pairs: Record<string, [string, string]>) {
 	const dataDirectory = tempDir();
 	const now = new Date().toISOString();
-	const entries = Object.fromEntries(Object.entries(pairs).map(([id, [missClass, mistakeType]]) => {
-		const { cause: _, ...rest } = fields;
-		return [id, { ...rest, missClass, mistakeType, id, status: "saved", chatId: "chat1", sessionTitle: "", problemStatement: "", toolCallId: id, createdAt: now, updatedAt: now }];
-	}));
+	const entries = Object.fromEntries(
+		Object.entries(pairs).map(([id, [missClass, mistakeType]]) => {
+			const { cause: _, ...rest } = fields;
+			return [
+				id,
+				{
+					...rest,
+					missClass,
+					mistakeType,
+					id,
+					status: "saved",
+					chatId: "chat1",
+					sessionTitle: "",
+					problemStatement: "",
+					toolCallId: id,
+					createdAt: now,
+					updatedAt: now,
+				},
+			];
+		}),
+	);
 	const original = JSON.stringify({ version: 1, revision: 4, entries });
 	fs.writeFileSync(path.join(dataDirectory, STORE_FILE), original);
 	return { dataDirectory, original };
@@ -156,7 +194,17 @@ test("version 1 data migrates to one cause per entry and keeps a backup", async 
 	const { call } = setup(dataDirectory);
 	const { entries } = await call("list-entries");
 	const causes = Object.fromEntries(entries.map((entry: { id: string; cause: string }) => [entry.id, entry.cause]));
-	assert.deepEqual(causes, { a: "Misconception", b: "Mix-up", c: "Never learned", d: "Forgot", e: "Didn't apply", f: "Didn't apply", g: "Wrong steps", h: "Wrong steps", i: "Wrong steps" });
+	assert.deepEqual(causes, {
+		a: "Misconception",
+		b: "Mix-up",
+		c: "Never learned",
+		d: "Forgot",
+		e: "Didn't apply",
+		f: "Didn't apply",
+		g: "Wrong steps",
+		h: "Wrong steps",
+		i: "Wrong steps",
+	});
 	const stored = JSON.parse(fs.readFileSync(path.join(dataDirectory, STORE_FILE), "utf8"));
 	assert.equal(stored.version, 2);
 	assert.equal(stored.revision, 5);
@@ -182,7 +230,13 @@ test("edit form switches the stored cause", async () => {
 test("plugin problem poses are recognized through their snapshot", () => {
 	const statement = latestProblemStatement([
 		{ role: "assistant", content: [{ type: "toolCall", id: "c1", name: "coding_problem", arguments: {} }] },
-		{ role: "toolResult", toolCallId: "c1", toolName: "coding_problem", isError: false, details: { pluginProblem: { input: { statement: "Reverse a list." } } } },
+		{
+			role: "toolResult",
+			toolCallId: "c1",
+			toolName: "coding_problem",
+			isError: false,
+			details: { pluginProblem: { input: { statement: "Reverse a list." } } },
+		},
 	]);
 	assert.equal(statement, "Reverse a list.");
 	assert.equal(latestProblemStatement([]), undefined);
@@ -244,7 +298,11 @@ test("exports saved entries and imports a JSON export, skipping entries already 
 	assert.deepEqual(await target.call("import-json", { text: json.content }), { added: 0, updated: 0, skipped: 2 });
 
 	await target.call("delete-entry", { id: a });
-	assert.deepEqual(await target.call("import-json", { text: json.content }), { added: 1, updated: 0, skipped: 1 }, "a deleted entry comes back from the backup");
+	assert.deepEqual(
+		await target.call("import-json", { text: json.content }),
+		{ added: 1, updated: 0, skipped: 1 },
+		"a deleted entry comes back from the backup",
+	);
 	assert.equal((await target.call("list-entries")).entries.length, 2);
 });
 
@@ -254,7 +312,10 @@ test("import refuses invalid files without changing anything", async () => {
 	await assert.rejects(async () => call("import-json", { text: JSON.stringify({ format: "mistracker-export", version: 9, entries: [] }) }), /newer Mistracker/);
 	const good = { ...fields, id: randomUUID(), createdAt: new Date().toISOString() };
 	const bad = { ...fields, id: randomUUID(), cause: "careless" };
-	await assert.rejects(async () => call("import-json", { text: JSON.stringify({ format: "mistracker-export", version: 1, entries: [good, bad] }) }), /Entry 2: Cause must be one of/);
+	await assert.rejects(
+		async () => call("import-json", { text: JSON.stringify({ format: "mistracker-export", version: 1, entries: [good, bad] }) }),
+		/Entry 2: Cause must be one of/,
+	);
 	assert.equal((await call("list-entries")).entries.length, 0);
 });
 
@@ -296,7 +357,13 @@ test("a failed save reports why, keeps the old state and leaves no temporary fil
 	const file = path.join(dataDirectory, STORE_FILE);
 	// A non-empty folder where the data file goes makes the final rename fail.
 	fs.mkdirSync(path.join(file, "blocker"), { recursive: true });
-	assert.throws(() => store.change(state => { state.settings.customStyle = "Short."; }), (error: NodeJS.ErrnoException) => typeof error.code === "string" && error.code !== "ENOENT");
+	assert.throws(
+		() =>
+			store.change(state => {
+				state.settings.customStyle = "Short.";
+			}),
+		(error: NodeJS.ErrnoException) => typeof error.code === "string" && error.code !== "ENOENT",
+	);
 	assert.equal(store.get().revision, 0);
 	assert.deepEqual(fs.readdirSync(dataDirectory), [STORE_FILE]);
 });

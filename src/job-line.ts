@@ -29,7 +29,12 @@ export interface JobLineOptions {
 }
 
 /** `load(true)` after starting a job here, so its summary stays visible even if it ends at once. */
-export function mountJobLine(ctx: PluginFrontendContext, parent: HTMLElement, viewSignal: AbortSignal, options: JobLineOptions): { load(started?: boolean): Promise<void> } {
+export function mountJobLine(
+	ctx: PluginFrontendContext,
+	parent: HTMLElement,
+	viewSignal: AbortSignal,
+	options: JobLineOptions,
+): { load(started?: boolean): Promise<void> } {
 	const doc = parent.ownerDocument;
 	const line = el(doc, "div", "mt-status-line mt-job");
 	line.setAttribute("role", "status");
@@ -52,10 +57,17 @@ export function mountJobLine(ctx: PluginFrontendContext, parent: HTMLElement, vi
 		if (!shown) return;
 		line.append(el(doc, "span", job.running ? "mt-muted" : "", jobText(job)));
 		if (job.running && !job.cancelled) {
-			button(ctx, line, scope.signal, { label: "Cancel", variant: "link", onClick: async () => {
-				try { render((await call(ctx, "cancel-job", {})).job); }
-				catch (failure) { render(job, errorText(failure)); }
-			} });
+			button(ctx, line, scope.signal, {
+				label: "Cancel",
+				variant: "link",
+				onClick: async () => {
+					try {
+						render((await call(ctx, "cancel-job", {})).job);
+					} catch (failure) {
+						render(job, errorText(failure));
+					}
+				},
+			});
 		}
 	};
 

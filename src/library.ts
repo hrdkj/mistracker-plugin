@@ -8,7 +8,8 @@ import { outdatedText, renderReview } from "./review.ts";
 import { entryMatches, searchTerms } from "./search.ts";
 import { button, call, childScope, errorText, plural, subscribeRefresh } from "./ui-common.ts";
 
-const svg = (paths: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
+const svg = (paths: string) =>
+	`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
 const ICON_OPEN = svg('<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>');
 const ICON_EDIT = svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>');
 const ICON_DELETE = svg('<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/>');
@@ -42,7 +43,13 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 	/** Imported drafts dismissed while this view is open, shown with Undo. */
 	const dismissedDrafts = new Map<string, Entry>();
 	let jobRunning = false;
-	const storage = (() => { try { return doc.defaultView?.localStorage; } catch { return undefined; } })();
+	const storage = (() => {
+		try {
+			return doc.defaultView?.localStorage;
+		} catch {
+			return undefined;
+		}
+	})();
 	let reviewOpen = readReviewOpen(storage);
 	/** Review item ids when an import or rewrite job started; new drafts after it open the section. */
 	let reviewBeforeJob: Set<string> | undefined;
@@ -69,85 +76,104 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 	let scope = childScope(viewSignal);
 
 	const openEditor = (entry: Entry) => {
-		const handle = ctx.ui.openDialog({
-			title: `Edit ${entry.concept}`,
-			content: (body, signal) => {
-				const box = el(doc, "div", "mt-root mt-dialog");
-				box.append(el(doc, "h2", "mt-dialog-title", "Edit mistake"));
-				const form = createEntryForm(doc, pickFields(entry), data?.subjects ?? []);
-				const error = el(doc, "p", "mt-error");
-				const actions = el(doc, "div", "mt-actions");
-				box.append(form.element, error, actions);
-				body.append(box);
-				button(ctx, actions, signal, {
-					label: "Save",
-					onClick: async () => {
-						try {
-							await call(ctx, "update-entry", { id: entry.id, edits: form.read() });
-							handle.dispose();
-							void load();
-						} catch (failure) { error.textContent = errorText(failure); }
-					},
-				});
-				button(ctx, actions, signal, { label: "Cancel", variant: "ghost", onClick: () => handle.dispose() });
-				form.focus();
-				return () => box.remove();
+		const handle = ctx.ui.openDialog(
+			{
+				title: `Edit ${entry.concept}`,
+				content: (body, signal) => {
+					const box = el(doc, "div", "mt-root mt-dialog");
+					box.append(el(doc, "h2", "mt-dialog-title", "Edit mistake"));
+					const form = createEntryForm(doc, pickFields(entry), data?.subjects ?? []);
+					const error = el(doc, "p", "mt-error");
+					const actions = el(doc, "div", "mt-actions");
+					box.append(form.element, error, actions);
+					body.append(box);
+					button(ctx, actions, signal, {
+						label: "Save",
+						onClick: async () => {
+							try {
+								await call(ctx, "update-entry", { id: entry.id, edits: form.read() });
+								handle.dispose();
+								void load();
+							} catch (failure) {
+								error.textContent = errorText(failure);
+							}
+						},
+					});
+					button(ctx, actions, signal, { label: "Cancel", variant: "ghost", onClick: () => handle.dispose() });
+					form.focus();
+					return () => box.remove();
+				},
 			},
-		}, { signal: viewSignal });
+			{ signal: viewSignal },
+		);
 	};
 
 	/** Rename a subject; typing an existing subject's name merges the two groups. */
 	const openRenameSubject = (subject: string) => {
-		const handle = ctx.ui.openDialog({
-			title: `Rename ${subject}`,
-			content: (body, signal) => {
-				const box = el(doc, "div", "mt-root mt-dialog");
-				box.append(el(doc, "h2", "mt-dialog-title", "Rename subject"));
-				const others = (data?.subjects ?? []).filter(name => name !== subject);
-				const listId = `mt-rename-${Math.random().toString(36).slice(2)}`;
-				const datalist = el(doc, "datalist");
-				datalist.id = listId;
-				for (const name of others) {
-					const option = el(doc, "option");
-					option.value = name;
-					datalist.append(option);
-				}
-				const input = el(doc, "input", "mt-input");
-				input.value = subject;
-				input.maxLength = FIELD_LIMITS.subject;
-				input.setAttribute("list", listId);
-				const label = el(doc, "label", "mt-field");
-				label.append(el(doc, "span", "mt-field-label", "New name"), input);
-				const hint = el(doc, "p", "mt-muted mt-hint");
-				const updateHint = () => {
-					const target = input.value.trim();
-					hint.textContent = target !== subject && others.includes(target)
-						? `Merges every entry in ${subject} into ${target}.`
-						: others.length ? "Pick an existing subject to merge into it." : "";
-				};
-				input.addEventListener("input", updateHint, { signal });
-				updateHint();
-				const error = el(doc, "p", "mt-error");
-				const actions = el(doc, "div", "mt-actions");
-				box.append(label, datalist, hint, error, actions);
-				body.append(box);
-				const submit = async () => {
-					try {
-						await call(ctx, "rename-subject", { from: subject, to: input.value });
+		const handle = ctx.ui.openDialog(
+			{
+				title: `Rename ${subject}`,
+				content: (body, signal) => {
+					const box = el(doc, "div", "mt-root mt-dialog");
+					box.append(el(doc, "h2", "mt-dialog-title", "Rename subject"));
+					const others = (data?.subjects ?? []).filter(name => name !== subject);
+					const listId = `mt-rename-${Math.random().toString(36).slice(2)}`;
+					const datalist = el(doc, "datalist");
+					datalist.id = listId;
+					for (const name of others) {
+						const option = el(doc, "option");
+						option.value = name;
+						datalist.append(option);
+					}
+					const input = el(doc, "input", "mt-input");
+					input.value = subject;
+					input.maxLength = FIELD_LIMITS.subject;
+					input.setAttribute("list", listId);
+					const label = el(doc, "label", "mt-field");
+					label.append(el(doc, "span", "mt-field-label", "New name"), input);
+					const hint = el(doc, "p", "mt-muted mt-hint");
+					const updateHint = () => {
 						const target = input.value.trim();
-						if (closedSubjects.delete(subject)) closedSubjects.add(target);
-						handle.dispose();
-						void load();
-					} catch (failure) { error.textContent = errorText(failure); }
-				};
-				input.addEventListener("keydown", event => { if (event.key === "Enter") void submit(); }, { signal });
-				button(ctx, actions, signal, { label: "Rename", onClick: submit });
-				button(ctx, actions, signal, { label: "Cancel", variant: "ghost", onClick: () => handle.dispose() });
-				input.focus();
-				input.select();
-				return () => box.remove();
+						hint.textContent =
+							target !== subject && others.includes(target)
+								? `Merges every entry in ${subject} into ${target}.`
+								: others.length
+									? "Pick an existing subject to merge into it."
+									: "";
+					};
+					input.addEventListener("input", updateHint, { signal });
+					updateHint();
+					const error = el(doc, "p", "mt-error");
+					const actions = el(doc, "div", "mt-actions");
+					box.append(label, datalist, hint, error, actions);
+					body.append(box);
+					const submit = async () => {
+						try {
+							await call(ctx, "rename-subject", { from: subject, to: input.value });
+							const target = input.value.trim();
+							if (closedSubjects.delete(subject)) closedSubjects.add(target);
+							handle.dispose();
+							void load();
+						} catch (failure) {
+							error.textContent = errorText(failure);
+						}
+					};
+					input.addEventListener(
+						"keydown",
+						event => {
+							if (event.key === "Enter") void submit();
+						},
+						{ signal },
+					);
+					button(ctx, actions, signal, { label: "Rename", onClick: submit });
+					button(ctx, actions, signal, { label: "Cancel", variant: "ghost", onClick: () => handle.dispose() });
+					input.focus();
+					input.select();
+					return () => box.remove();
+				},
 			},
-		}, { signal: viewSignal });
+			{ signal: viewSignal },
+		);
 	};
 
 	/** Entries deleted while this view is open; shown in place as an Undo row until the view closes. */
@@ -158,7 +184,9 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 			const result = await call(ctx, "delete-entry", { id: entry.id });
 			recentlyDeleted.set(entry.id, result.entry);
 			actionError = "";
-		} catch (failure) { actionError = errorText(failure); }
+		} catch (failure) {
+			actionError = errorText(failure);
+		}
 		void load();
 	};
 
@@ -167,7 +195,9 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 			await call(ctx, "restore-entry", { id: entry.id });
 			recentlyDeleted.delete(entry.id);
 			actionError = "";
-		} catch (failure) { actionError = errorText(failure); }
+		} catch (failure) {
+			actionError = errorText(failure);
+		}
 		void load();
 	};
 
@@ -187,12 +217,16 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 			toggle.hidden = !overflowing;
 			clamp.classList.toggle("mt-clamped", overflowing && !expanded);
 		};
-		toggle.addEventListener("click", () => {
-			expanded = !expanded;
-			toggle.textContent = expanded ? "Show less" : "Show more";
-			toggle.setAttribute("aria-expanded", String(expanded));
-			update();
-		}, { signal });
+		toggle.addEventListener(
+			"click",
+			() => {
+				expanded = !expanded;
+				toggle.textContent = expanded ? "Show less" : "Show more";
+				toggle.setAttribute("aria-expanded", String(expanded));
+				update();
+			},
+			{ signal },
+		);
 		// Markdown, math and diagrams render asynchronously, so re-measure on every size change.
 		const view = doc.defaultView;
 		if (view?.ResizeObserver) {
@@ -248,9 +282,34 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		const actions = cell("", "mt-col-actions");
 		const icons = el(doc, "div", "mt-icon-actions");
 		actions.append(icons);
-		if (entry.chatId) button(ctx, icons, signal, { label: "Open session", icon: ICON_OPEN, iconOnly: true, size: "icon-sm", variant: "ghost", title: entry.sessionTitle ? `Open “${entry.sessionTitle}”` : "Open session", onClick: () => ctx.app.openSession(entry.chatId) });
-		button(ctx, icons, signal, { label: "Edit", icon: ICON_EDIT, iconOnly: true, size: "icon-sm", variant: "ghost", title: "Edit", onClick: () => openEditor(entry) });
-		button(ctx, icons, signal, { label: "Delete", icon: ICON_DELETE, iconOnly: true, size: "icon-sm", variant: "ghost", title: "Delete", onClick: () => deleteEntry(entry) });
+		if (entry.chatId)
+			button(ctx, icons, signal, {
+				label: "Open session",
+				icon: ICON_OPEN,
+				iconOnly: true,
+				size: "icon-sm",
+				variant: "ghost",
+				title: entry.sessionTitle ? `Open “${entry.sessionTitle}”` : "Open session",
+				onClick: () => ctx.app.openSession(entry.chatId),
+			});
+		button(ctx, icons, signal, {
+			label: "Edit",
+			icon: ICON_EDIT,
+			iconOnly: true,
+			size: "icon-sm",
+			variant: "ghost",
+			title: "Edit",
+			onClick: () => openEditor(entry),
+		});
+		button(ctx, icons, signal, {
+			label: "Delete",
+			icon: ICON_DELETE,
+			iconOnly: true,
+			size: "icon-sm",
+			variant: "ghost",
+			title: "Delete",
+			onClick: () => deleteEntry(entry),
+		});
 		row.append(concept, problem, why, avoid, actions);
 		return row;
 	};
@@ -281,7 +340,14 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		}
 		const shown = [...data.entries, ...recentlyDeleted.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 		if (!shown.length) {
-			content.append(el(doc, "p", "mt-muted mt-empty", "No mistakes saved yet. When the practice agent spots a meaningful gap in your thinking, it will propose an entry at the end of the problem for you to save. You can also draft entries from your past practice sessions."));
+			content.append(
+				el(
+					doc,
+					"p",
+					"mt-muted mt-empty",
+					"No mistakes saved yet. When the practice agent spots a meaningful gap in your thinking, it will propose an entry at the end of the problem for you to save. You can also draft entries from your past practice sessions.",
+				),
+			);
 			const actions = el(doc, "div", "mt-actions");
 			content.append(actions);
 			button(ctx, actions, signal, { label: "Import from practice sessions", variant: "outline", onClick: () => ctx.app.openSettings() });
@@ -309,7 +375,16 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 			// A click inside <summary> would also toggle the group.
 			summaryActions.addEventListener("click", event => event.preventDefault(), { signal });
 			summary.append(summaryActions);
-			if (data.subjects.includes(subject)) button(ctx, summaryActions, signal, { label: "Rename subject", icon: ICON_EDIT, iconOnly: true, size: "icon-sm", variant: "ghost", title: "Rename or merge subject", onClick: () => openRenameSubject(subject) });
+			if (data.subjects.includes(subject))
+				button(ctx, summaryActions, signal, {
+					label: "Rename subject",
+					icon: ICON_EDIT,
+					iconOnly: true,
+					size: "icon-sm",
+					variant: "ghost",
+					title: "Rename or merge subject",
+					onClick: () => openRenameSubject(subject),
+				});
 			const rows = bySubject.get(subject)!.map(entry => ({ entry, element: renderRow(entry, signal) }));
 			group.append(summary, renderTable(rows.map(row => row.element)));
 			content.append(group);
@@ -350,11 +425,15 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 	};
 
 	search.addEventListener("input", applyFilter, { signal: viewSignal });
-	search.addEventListener("keydown", event => {
-		if (event.key !== "Escape") return;
-		search.value = "";
-		applyFilter();
-	}, { signal: viewSignal });
+	search.addEventListener(
+		"keydown",
+		event => {
+			if (event.key !== "Escape") return;
+			search.value = "";
+			applyFilter();
+		},
+		{ signal: viewSignal },
+	);
 
 	/** Imported drafts and rewrites waiting for review, and the offer to rewrite outdated entries. */
 	const renderReviewArea = (signal: AbortSignal) => {
@@ -373,12 +452,25 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 					try {
 						await call(ctx, "start-rewrite", {});
 						await jobLine.load(true);
-					} catch (failure) { error.textContent = errorText(failure); }
+					} catch (failure) {
+						error.textContent = errorText(failure);
+					}
 				},
 			});
 			reviewArea.append(notice);
 		}
-		const review = renderReview(ctx, doc, signal, { review: data.review, subjects: data.subjects, dismissed: dismissedDrafts, viewSignal, reload: () => void load(), open: reviewOpen, onToggle: open => { reviewOpen = open; writeReviewOpen(storage, open); } });
+		const review = renderReview(ctx, doc, signal, {
+			review: data.review,
+			subjects: data.subjects,
+			dismissed: dismissedDrafts,
+			viewSignal,
+			reload: () => void load(),
+			open: reviewOpen,
+			onToggle: open => {
+				reviewOpen = open;
+				writeReviewOpen(storage, open);
+			},
+		});
 		if (review) reviewArea.append(review);
 	};
 
@@ -401,7 +493,10 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 				reviewOpen = true;
 				reviewBeforeJob = undefined;
 			}
-			if (jobEnded) { reviewBeforeJob = undefined; jobEnded = false; }
+			if (jobEnded) {
+				reviewBeforeJob = undefined;
+				jobEnded = false;
+			}
 			// Drop Undo rows for entries restored elsewhere (e.g. from their session card).
 			for (const entry of next.entries) recentlyDeleted.delete(entry.id);
 			for (const entry of [...next.entries, ...next.review]) dismissedDrafts.delete(entry.id);
@@ -416,5 +511,8 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 	subscribeRefresh(viewSignal, () => void load());
 	render();
 	void load();
-	return () => { scope.abort(); root.remove(); };
+	return () => {
+		scope.abort();
+		root.remove();
+	};
 }

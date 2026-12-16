@@ -3,7 +3,13 @@
  * poses, counted only through clean results) using public record shapes. */
 import { asRecord } from "./util.ts";
 
-export interface Block { type?: string; id?: string; name?: string; arguments?: unknown; text?: string }
+export interface Block {
+	type?: string;
+	id?: string;
+	name?: string;
+	arguments?: unknown;
+	text?: string;
+}
 export interface Message {
 	role?: string;
 	content?: unknown;

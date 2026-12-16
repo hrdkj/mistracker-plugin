@@ -13,10 +13,17 @@ export const DRAFT_WORKER = "draft-entry-v1";
 export const REWRITE_WORKER = "rewrite-entry-v1";
 
 /** Accepted, immutable task input; validateResult reads it back. */
-export interface DraftInput { key: string; causes: Cause[] }
-export interface RewriteInput { entryId: string }
+export interface DraftInput {
+	key: string;
+	causes: Cause[];
+}
+export interface RewriteInput {
+	entryId: string;
+}
 
-export interface DraftResult { entry: EntryFields | null }
+export interface DraftResult {
+	entry: EntryFields | null;
+}
 
 const SUBMIT = "Finish by calling submit_result; plain final text is not a result. If the result is rejected, correct it and submit again.";
 
@@ -28,7 +35,7 @@ export const DRAFT_INSTRUCTIONS = [
 	"",
 	"Use only what the transcript shows; never invent a step the learner did not take. Pick the cause from the allowed causes given with the problem.",
 	"",
-	"Subject: the broad course the problem belongs to, such as \"Statistics\", \"Linear Algebra\" or \"Machine Learning\", not a narrow topic. Reuse an existing subject name only when the problem belongs to that course; a neighbouring course that merely uses the idea does not count, so start a new subject instead. Problems from one session usually share a subject: prefer the subjects already used for that session.",
+	'Subject: the broad course the problem belongs to, such as "Statistics", "Linear Algebra" or "Machine Learning", not a narrow topic. Reuse an existing subject name only when the problem belongs to that course; a neighbouring course that merely uses the idea does not count, so start a new subject instead. Problems from one session usually share a subject: prefer the subjects already used for that session.',
 	"",
 	WRITING_RULES,
 	"",
@@ -49,7 +56,9 @@ export function checkDraft(result: unknown, input: DraftInput): EntryFields | nu
 	if (entry === null) return null;
 	const fields = validateFields(entry);
 	if (!input.causes.includes(fields.cause)) {
-		throw new Error(`Cause must be ${input.causes.length > 1 ? "one of " : ""}${input.causes.map(cause => `"${cause}"`).join(", ")} for this problem's miss class.`);
+		throw new Error(
+			`Cause must be ${input.causes.length > 1 ? "one of " : ""}${input.causes.map(cause => `"${cause}"`).join(", ")} for this problem's miss class.`,
+		);
 	}
 	return fields;
 }
@@ -68,14 +77,18 @@ export const draftWorker: WorkerDefinition = {
 	id: DRAFT_WORKER,
 	instructions: DRAFT_INSTRUCTIONS,
 	resultSchema: DRAFT_RESULT_SCHEMA,
-	validateResult: (result, context) => { checkDraft(result, context.input as DraftInput); },
+	validateResult: (result, context) => {
+		checkDraft(result, context.input as DraftInput);
+	},
 };
 
 export const rewriteWorker: WorkerDefinition = {
 	id: REWRITE_WORKER,
 	instructions: REWRITE_INSTRUCTIONS,
 	resultSchema: REWRITE_RESULT_SCHEMA,
-	validateResult: result => { checkRewrite(result); },
+	validateResult: result => {
+		checkRewrite(result);
+	},
 };
 
 const quoted = (values: readonly string[]) => values.map(value => JSON.stringify(value)).join(", ");
@@ -87,19 +100,22 @@ function withStyle(parts: string[], customStyle: string): string {
 }
 
 /** `sessionSubjects` are the subjects of other entries from the same session. */
-export function draftPrompt(problem: ProblemContext & { causes: readonly Cause[] }, subjects: readonly string[], sessionSubjects: readonly string[], customStyle: string): string {
+export function draftPrompt(
+	problem: ProblemContext & { causes: readonly Cause[] },
+	subjects: readonly string[],
+	sessionSubjects: readonly string[],
+	customStyle: string,
+): string {
 	const parts = [
 		`## Problem from the session "${problem.sessionTitle || "Untitled"}"`,
 		`Outcome: ${problem.outcome || "unknown"}. Miss class given by the tutor: ${problem.missClass ?? "none"}.`,
 		`Allowed causes: ${quoted(problem.causes)}.`,
-		subjects.length ? `Existing subjects (reuse one only if this problem belongs to that course): ${quoted(subjects.slice(0, 40))}.` : "There are no subjects yet.",
+		subjects.length
+			? `Existing subjects (reuse one only if this problem belongs to that course): ${quoted(subjects.slice(0, 40))}.`
+			: "There are no subjects yet.",
 	];
 	if (sessionSubjects.length) parts.push(`Subjects already used for this session: ${quoted(sessionSubjects)}.`);
-	parts.push(
-		"",
-		"## Transcript",
-		problem.transcript,
-	);
+	parts.push("", "## Transcript", problem.transcript);
 	return withStyle(parts, customStyle);
 }
 

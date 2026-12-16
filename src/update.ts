@@ -41,7 +41,10 @@ export interface UpdateOptions {
 
 /** A release needs a newer LearnHarness than the floor, and the learner hasn't confirmed they have it. */
 export class HostRequirementError extends Error {
-	constructor(readonly version: string, readonly required: string) {
+	constructor(
+		readonly version: string,
+		readonly required: string,
+	) {
 		super(`Mistracker ${version} needs LearnHarness ${required} or newer. Check which LearnHarness you have and confirm before you install.`);
 	}
 }
@@ -66,9 +69,16 @@ export function checkHostRequirement(version: string, required: string, floor: s
 }
 
 export async function checkForUpdate(current: string, fetcher: Fetch, options: UpdateOptions): Promise<UpdateInfo> {
-	const response = await fetcher(RELEASES_API, { headers: { Accept: "application/vnd.github+json", "User-Agent": "mistracker-plugin" }, signal: options.signal });
+	const response = await fetcher(RELEASES_API, {
+		headers: { Accept: "application/vnd.github+json", "User-Agent": "mistracker-plugin" },
+		signal: options.signal,
+	});
 	if (!response.ok) throw new Error(`Could not check for updates (GitHub answered ${response.status}).`);
-	const release = await response.json() as { tag_name?: unknown; body?: unknown; assets?: { name?: unknown; browser_download_url?: unknown; digest?: unknown; size?: unknown }[] };
+	const release = (await response.json()) as {
+		tag_name?: unknown;
+		body?: unknown;
+		assets?: { name?: unknown; browser_download_url?: unknown; digest?: unknown; size?: unknown }[];
+	};
 	const latest = typeof release.tag_name === "string" ? release.tag_name.replace(/^v/, "") : "";
 	if (!VERSION_PATTERN.test(latest)) throw new Error("The latest release has no version number.");
 	const asset = (release.assets ?? []).find(a => a.name === `${PLUGIN_ID}-${latest}.zip`);
@@ -88,11 +98,16 @@ export async function checkForUpdate(current: string, fetcher: Fetch, options: U
 
 /** Read every file in a zip archive (stored or deflated, no zip64), unpacking at most maxBytes in all. */
 export function readZip(zip: Buffer, maxBytes = MAX_UNPACKED_BYTES): Map<string, Buffer> {
-	const bad = (why: string): never => { throw new Error(`The downloaded update is not a valid zip (${why}).`); };
+	const bad = (why: string): never => {
+		throw new Error(`The downloaded update is not a valid zip (${why}).`);
+	};
 	let budget = maxBytes;
 	let end = -1;
 	for (let i = zip.length - 22; i >= Math.max(0, zip.length - 22 - 0xffff); i--) {
-		if (zip.readUInt32LE(i) === 0x06054b50) { end = i; break; }
+		if (zip.readUInt32LE(i) === 0x06054b50) {
+			end = i;
+			break;
+		}
 	}
 	if (end < 0) bad("no end record");
 	const count = zip.readUInt16LE(end + 10);
@@ -119,9 +134,10 @@ export function readZip(zip: Buffer, maxBytes = MAX_UNPACKED_BYTES): Map<string,
 		if (raw.length !== compressedSize) bad("truncated file");
 		if (size > budget) bad("too large when unpacked");
 		budget -= size;
-		const data = method === 0 ? Buffer.from(raw) : method === 8 ? inflate(raw, size) ?? bad(`cannot unpack ${name}`) : bad(`unsupported compression ${method}`);
+		const data =
+			method === 0 ? Buffer.from(raw) : method === 8 ? (inflate(raw, size) ?? bad(`cannot unpack ${name}`)) : bad(`unsupported compression ${method}`);
 		if (data.length !== size) bad(`wrong size for ${name}`);
-		if (typeof zlib.crc32 === "function" && (zlib.crc32(data) >>> 0) !== crc) bad(`checksum mismatch for ${name}`);
+		if (typeof zlib.crc32 === "function" && zlib.crc32(data) >>> 0 !== crc) bad(`checksum mismatch for ${name}`);
 		files.set(name, data);
 	}
 	return files;
@@ -129,8 +145,11 @@ export function readZip(zip: Buffer, maxBytes = MAX_UNPACKED_BYTES): Map<string,
 
 /** Inflate a deflated entry, stopping past its declared size (a mismatch is caught by the caller). */
 function inflate(raw: Buffer, size: number): Buffer | undefined {
-	try { return zlib.inflateRawSync(raw, { maxOutputLength: Math.max(1, size) }); }
-	catch { return undefined; }
+	try {
+		return zlib.inflateRawSync(raw, { maxOutputLength: Math.max(1, size) });
+	} catch {
+		return undefined;
+	}
 }
 
 /** The release's mistracker/dist/ files, keyed by path inside dist/; checks the manifest.
@@ -179,8 +198,9 @@ export function swapDist(distDirectory: string, files: Map<string, Buffer>): voi
 		installed = true;
 	} catch (error) {
 		if (movedOld && !installed) {
-			try { fs.renameSync(previous, distDirectory); }
-			catch (rollbackError) {
+			try {
+				fs.renameSync(previous, distDirectory);
+			} catch (rollbackError) {
 				keepStage = true;
 				throw new Error(`Update failed and the old version could not be put back. It is kept at ${previous}: ${errorText(rollbackError)}`, { cause: error });
 			}
@@ -195,7 +215,10 @@ export function swapDist(distDirectory: string, files: Map<string, Buffer>): voi
 async function readCapped(response: Response, maxBytes: number): Promise<Buffer> {
 	const tooLarge = () => new Error("The update download is unexpectedly large.");
 	const declared = Number(response.headers.get("content-length") ?? Number.NaN);
-	if (declared > maxBytes) { await response.body?.cancel(); throw tooLarge(); }
+	if (declared > maxBytes) {
+		await response.body?.cancel();
+		throw tooLarge();
+	}
 	if (!response.body) return Buffer.alloc(0);
 	const chunks: Uint8Array[] = [];
 	let total = 0;
@@ -204,7 +227,10 @@ async function readCapped(response: Response, maxBytes: number): Promise<Buffer>
 		const { done, value } = await reader.read();
 		if (done) break;
 		total += value.byteLength;
-		if (total > maxBytes) { await reader.cancel(); throw tooLarge(); }
+		if (total > maxBytes) {
+			await reader.cancel();
+			throw tooLarge();
+		}
 		chunks.push(value);
 	}
 	return Buffer.concat(chunks, total);
@@ -218,7 +244,8 @@ export async function installUpdate(info: UpdateInfo, distDirectory: string, fet
 	const zip = await readCapped(response, MAX_ZIP_BYTES);
 	signal?.throwIfAborted();
 	if (info.size !== undefined && zip.length !== info.size) throw new Error("The update download is incomplete. Try again.");
-	if (info.sha256 && crypto.createHash("sha256").update(zip).digest("hex") !== info.sha256) throw new Error("The downloaded update doesn't match the release's checksum, so it was not installed.");
+	if (info.sha256 && crypto.createHash("sha256").update(zip).digest("hex") !== info.sha256)
+		throw new Error("The downloaded update doesn't match the release's checksum, so it was not installed.");
 	swapDist(distDirectory, distFromZip(zip, info.latest, options.floor, options.acceptAppVersion));
 }
 
@@ -246,13 +273,16 @@ export function updateOperations(ctx: Pick<PluginBackendContext, "manifest" | "d
 			// The release notes already asked for confirmation, so don't download without it.
 			if (target.requiresAppVersion && accepted !== target.requiresAppVersion) return { requiresAppVersion: target.requiresAppVersion };
 			installing = true;
-			try { await installUpdate(target, ctx.directory, fetch, { floor: ctx.manifest.minAppVersion, acceptAppVersion: accepted, signal: ctx.signal }); }
-			catch (error) {
+			try {
+				await installUpdate(target, ctx.directory, fetch, { floor: ctx.manifest.minAppVersion, acceptAppVersion: accepted, signal: ctx.signal });
+			} catch (error) {
 				// The zip can ask for more than its notes said; ask again for what it really needs.
 				if (!(error instanceof HostRequirementError)) throw error;
 				target.requiresAppVersion = error.required;
 				return { requiresAppVersion: error.required };
-			} finally { installing = false; }
+			} finally {
+				installing = false;
+			}
 			installedVersion = target.latest;
 			return { installed: installedVersion };
 		},

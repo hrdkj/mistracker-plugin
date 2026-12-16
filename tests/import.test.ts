@@ -14,7 +14,14 @@ const pose = (id: string, statement: string) => [
 const thinking = (text: string) => ({ role: "custom", customType: "practice-thinking", content: `Your thinking:\n${text}`, display: true });
 const tutor = (text: string) => ({ role: "assistant", content: [{ type: "text", text }] });
 const conclude = (id: string, args: Record<string, unknown>, timestamp?: number) => [
-	{ role: "assistant", timestamp, content: [{ type: "thinking", thinking: "hidden reasoning" }, { type: "toolCall", id, name: "conclude", arguments: { verdict: `Verdict ${id}`, rung: null, retest: false, ...args } }] },
+	{
+		role: "assistant",
+		timestamp,
+		content: [
+			{ type: "thinking", thinking: "hidden reasoning" },
+			{ type: "toolCall", id, name: "conclude", arguments: { verdict: `Verdict ${id}`, rung: null, retest: false, ...args } },
+		],
+	},
 	{ role: "toolResult", toolCallId: id, toolName: "conclude", isError: false, content: [] },
 ];
 const propose = (id: string) => [
@@ -30,18 +37,47 @@ const practice: FakeSession = {
 	kind: "practice",
 	messages: [
 		{ role: "user", content: "Practice Bayes." },
-		...pose("q1", "Q1: P(D | +)?"), thinking("P(D|+) = P(+|D) = 0.9"), tutor("Not quite."), ...conclude("c1", { outcome: "solvedWithHints", missClass: "structural" }, MARCH), tutor("You swapped the conditional."),
-		...pose("q2", "Q2"), thinking("typo"), ...conclude("c2", { outcome: "solved", missClass: "careless" }),
-		...pose("q3", "Q3"), ...conclude("c3", { outcome: "movedOn", missClass: "cue" }), ...propose("m3"),
-		...pose("q4", "Q4"), ...conclude("c4", { outcome: "dismissed", missClass: null }),
-		...pose("q5", "Q5"), ...conclude("c5", { outcome: "solved", missClass: null }),
-		...pose("q6", "Q6: base rates"), thinking("ignore the base rate"), ...conclude("c6", { outcome: "surrendered", missClass: "discrimination" }),
+		...pose("q1", "Q1: P(D | +)?"),
+		thinking("P(D|+) = P(+|D) = 0.9"),
+		tutor("Not quite."),
+		...conclude("c1", { outcome: "solvedWithHints", missClass: "structural" }, MARCH),
+		tutor("You swapped the conditional."),
+		...pose("q2", "Q2"),
+		thinking("typo"),
+		...conclude("c2", { outcome: "solved", missClass: "careless" }),
+		...pose("q3", "Q3"),
+		...conclude("c3", { outcome: "movedOn", missClass: "cue" }),
+		...propose("m3"),
+		...pose("q4", "Q4"),
+		...conclude("c4", { outcome: "dismissed", missClass: null }),
+		...pose("q5", "Q5"),
+		...conclude("c5", { outcome: "solved", missClass: null }),
+		...pose("q6", "Q6: base rates"),
+		thinking("ignore the base rate"),
+		...conclude("c6", { outcome: "surrendered", missClass: "discrimination" }),
 	],
 };
-const busy: FakeSession = { id: "s2", title: "Live", kind: "practice", busy: true, messages: [...pose("b1", "B1"), ...conclude("bc1", { outcome: "movedOn", missClass: "structural" })] };
-const teach: FakeSession = { id: "s3", title: "Teach", kind: "teach", messages: [...pose("t1", "T1"), ...conclude("tc1", { outcome: "movedOn", missClass: "structural" })] };
+const busy: FakeSession = {
+	id: "s2",
+	title: "Live",
+	kind: "practice",
+	busy: true,
+	messages: [...pose("b1", "B1"), ...conclude("bc1", { outcome: "movedOn", missClass: "structural" })],
+};
+const teach: FakeSession = {
+	id: "s3",
+	title: "Teach",
+	kind: "teach",
+	messages: [...pose("t1", "T1"), ...conclude("tc1", { outcome: "movedOn", missClass: "structural" })],
+};
 
-const drafted = { subject: "Probability", concept: "$P(A\\mid B) \\ne P(B\\mid A)$", cause: "Misconception", whyHappened: "I read P(D|+) as P(+|D).", howToAvoid: "When a test result is given, write which event is conditioned on first." };
+const drafted = {
+	subject: "Probability",
+	concept: "$P(A\\mid B) \\ne P(B\\mid A)$",
+	cause: "Misconception",
+	whyHappened: "I read P(D|+) as P(+|D).",
+	howToAvoid: "When a test result is given, write which event is conditioned on first.",
+};
 
 function host(options: Parameters<typeof setup>[1] = {}) {
 	return setup(undefined, {
@@ -63,7 +99,10 @@ test("import drafts pending entries for review, records every decision, and neve
 	const { call, started, jobDone, emitted } = host();
 	await call("start-import");
 	const job = await jobDone();
-	assert.deepEqual({ total: job.total, written: job.written, empty: job.empty, failed: job.failed, kind: job.kind, model: job.model }, { total: 2, written: 1, empty: 1, failed: 0, kind: "import", model: "Acme Strong" });
+	assert.deepEqual(
+		{ total: job.total, written: job.written, empty: job.empty, failed: job.failed, kind: job.kind, model: job.model },
+		{ total: 2, written: 1, empty: 1, failed: 0, kind: "import", model: "Acme Strong" },
+	);
 	assert.ok(emitted.includes("job") && emitted.includes("changed"));
 
 	const draft = started.find(task => task.options.input.key === "s1:c1")!.options;
@@ -80,8 +119,26 @@ test("import drafts pending entries for review, records every decision, and neve
 	assert.equal(list.review.length, 1);
 	const [entry] = list.review;
 	assert.deepEqual(
-		{ status: entry.status, origin: entry.origin, chatId: entry.chatId, toolCallId: entry.toolCallId, problemStatement: entry.problemStatement, createdAt: entry.createdAt, style: entry.style, cause: entry.cause },
-		{ status: "pending", origin: "import", chatId: "s1", toolCallId: "c1", problemStatement: "Q1: P(D | +)?", createdAt: new Date(MARCH).toISOString(), style: styleKey(""), cause: "Misconception" },
+		{
+			status: entry.status,
+			origin: entry.origin,
+			chatId: entry.chatId,
+			toolCallId: entry.toolCallId,
+			problemStatement: entry.problemStatement,
+			createdAt: entry.createdAt,
+			style: entry.style,
+			cause: entry.cause,
+		},
+		{
+			status: "pending",
+			origin: "import",
+			chatId: "s1",
+			toolCallId: "c1",
+			problemStatement: "Q1: P(D | +)?",
+			createdAt: new Date(MARCH).toISOString(),
+			style: styleKey(""),
+			cause: "Misconception",
+		},
 	);
 
 	assert.equal((await call("scan-sessions")).problems, 0, "drafted and empty problems are both remembered");
@@ -91,7 +148,9 @@ test("import drafts pending entries for review, records every decision, and neve
 });
 
 test("a failed draft is not recorded, so the next import retries it", async () => {
-	const { call, jobDone } = host({ respond: (_definition, task) => (task.input.key === "s1:c1" ? { entry: { ...drafted, cause: "Mix-up" } } : { entry: null }) });
+	const { call, jobDone } = host({
+		respond: (_definition, task) => (task.input.key === "s1:c1" ? { entry: { ...drafted, cause: "Mix-up" } } : { entry: null }),
+	});
 	await call("start-import");
 	const job = await jobDone();
 	assert.equal(job.failed, 1);
@@ -102,8 +161,26 @@ test("a failed draft is not recorded, so the next import retries it", async () =
 test("imported drafts waiting for review survive the 7-day pruning", () => {
 	const dataDirectory = tempDir();
 	const old = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-	const entry = (id: string, extra: object) => ({ ...fields, id, status: "pending", chatId: "s1", sessionTitle: "", problemStatement: "", toolCallId: id, createdAt: old, updatedAt: old, ...extra });
-	fs.writeFileSync(path.join(dataDirectory, STORE_FILE), JSON.stringify({ version: 2, revision: 1, entries: { imported: entry("imported", { origin: "import" }), agent: entry("agent", {}), gone: entry("gone", { origin: "import", status: "dismissed" }) } }));
+	const entry = (id: string, extra: object) => ({
+		...fields,
+		id,
+		status: "pending",
+		chatId: "s1",
+		sessionTitle: "",
+		problemStatement: "",
+		toolCallId: id,
+		createdAt: old,
+		updatedAt: old,
+		...extra,
+	});
+	fs.writeFileSync(
+		path.join(dataDirectory, STORE_FILE),
+		JSON.stringify({
+			version: 2,
+			revision: 1,
+			entries: { imported: entry("imported", { origin: "import" }), agent: entry("agent", {}), gone: entry("gone", { origin: "import", status: "dismissed" }) },
+		}),
+	);
 	setup(dataDirectory);
 	assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(dataDirectory, STORE_FILE), "utf8")).entries), ["imported"]);
 });
@@ -141,7 +218,11 @@ test("entries from older writing rules get rewrites to review; accepting applies
 	const job = await jobDone();
 	assert.deepEqual([job.kind, job.total, job.written], ["rewrite", 2, 2]);
 	const prompts = Object.fromEntries(started.map(task => [task.options.input.entryId, task.options.prompt]));
-	assert.match(prompts[legacy.id]!, /## Entry to rewrite[\s\S]*Concept: Conditional probability direction[\s\S]*## Transcript of the problem[\s\S]*Tutor posed the problem:\nQ3/, "a proposal's transcript is found through its propose_mistake call");
+	assert.match(
+		prompts[legacy.id]!,
+		/## Entry to rewrite[\s\S]*Concept: Conditional probability direction[\s\S]*## Transcript of the problem[\s\S]*Tutor posed the problem:\nQ3/,
+		"a proposal's transcript is found through its propose_mistake call",
+	);
 	assert.match(prompts[legacy2.id]!, /## Problem\nQ3/, "without a transcript the stored problem is used");
 	assert.ok(started.every(task => task.definitionId === REWRITE_WORKER));
 
@@ -152,7 +233,10 @@ test("entries from older writing rules get rewrites to review; accepting applies
 	assert.doesNotMatch(exported, /"rewrite"/, "suggested rewrites are not exported");
 
 	const accepted = await call("accept-rewrite", { id: legacy.id, edits: { howToAvoid: "My own fix." } });
-	assert.deepEqual([accepted.entry.concept, accepted.entry.howToAvoid, accepted.entry.style, accepted.entry.rewrite], ["Rewritten concept", "My own fix.", styleKey(""), undefined]);
+	assert.deepEqual(
+		[accepted.entry.concept, accepted.entry.howToAvoid, accepted.entry.style, accepted.entry.rewrite],
+		["Rewritten concept", "My own fix.", styleKey(""), undefined],
+	);
 	const kept = await call("dismiss-rewrite", { id: legacy2.id });
 	assert.deepEqual([kept.entry.concept, kept.entry.style, kept.entry.rewrite], [fields.concept, styleKey(""), undefined]);
 	list = await call("list-entries");
@@ -196,7 +280,11 @@ test("drafts from one session run in order and see the subjects chosen before th
 	const prompt = (key: string) => started.find(task => task.options.input.key === key)!.options.prompt as string;
 	assert.doesNotMatch(prompt("s1:c1"), /Subjects already used/);
 	assert.match(prompt("s1:c6"), /Subjects already used for this session: "Statistics"\./);
-	assert.match(prompt("s1:c6"), /Existing subjects \(reuse one only if this problem belongs to that course\): "Statistics"\./, "drafts waiting for review count as existing subjects");
+	assert.match(
+		prompt("s1:c6"),
+		/Existing subjects \(reuse one only if this problem belongs to that course\): "Statistics"\./,
+		"drafts waiting for review count as existing subjects",
+	);
 });
 
 test("settings show the writing style, the default rules and the model in use", async () => {
@@ -254,7 +342,18 @@ test("restoring a JSON backup on a fresh data folder does not draft its imported
 test("scan skips a problem that already has an entry, even with no import record", async () => {
 	const dataDirectory = tempDir();
 	const now = new Date().toISOString();
-	const entry = { ...fields, id: "restored", status: "saved", origin: "import", chatId: "s1", sessionTitle: "", problemStatement: "", toolCallId: "c1", createdAt: now, updatedAt: now };
+	const entry = {
+		...fields,
+		id: "restored",
+		status: "saved",
+		origin: "import",
+		chatId: "s1",
+		sessionTitle: "",
+		problemStatement: "",
+		toolCallId: "c1",
+		createdAt: now,
+		updatedAt: now,
+	};
 	fs.writeFileSync(path.join(dataDirectory, STORE_FILE), JSON.stringify({ version: 2, revision: 1, entries: { restored: entry } }));
 	const { call } = host({ sessions: [practice] });
 	const restored = setup(dataDirectory, { sessions: [practice] });
@@ -262,7 +361,15 @@ test("scan skips a problem that already has an entry, even with no import record
 	assert.equal((await restored.call("scan-sessions")).problems, 1);
 });
 
-const legacyEntry = (extra: object = {}) => ({ ...fields, id: randomUUID(), chatId: "s1", toolCallId: "nowhere", problemStatement: "Q", createdAt: "2026-01-01T00:00:00.000Z", ...extra });
+const legacyEntry = (extra: object = {}) => ({
+	...fields,
+	id: randomUUID(),
+	chatId: "s1",
+	toolCallId: "nowhere",
+	problemStatement: "Q",
+	createdAt: "2026-01-01T00:00:00.000Z",
+	...extra,
+});
 const backup = (...entries: object[]) => JSON.stringify({ format: "mistracker-export", version: 1, entries });
 
 test("a rewrite is dropped when the learner edits the entry while the model writes it", async () => {
@@ -278,7 +385,11 @@ test("a rewrite is dropped when the learner edits the entry while the model writ
 	const job = await target.jobDone();
 	assert.deepEqual([job.total, job.written, job.failed], [1, 0, 0]);
 	const list = await target.call("list-entries");
-	assert.deepEqual([list.entries[0].howToAvoid, list.entries[0].rewrite, list.outdated], ["My later fix.", undefined, 1], "the edit stays and the entry is offered again");
+	assert.deepEqual(
+		[list.entries[0].howToAvoid, list.entries[0].rewrite, list.outdated],
+		["My later fix.", undefined, 1],
+		"the edit stays and the entry is offered again",
+	);
 });
 
 test("a rewrite prompt shows the entry as it is when its task starts", async () => {

@@ -4,9 +4,22 @@ import { REVIEW_OPEN_KEY, hasNewReviewItems, readReviewOpen, writeReviewOpen, ty
 
 const memory = (): FoldStorage & { data: Map<string, string> } => {
 	const data = new Map<string, string>();
-	return { data, getItem: key => data.get(key) ?? null, setItem: (key, value) => { data.set(key, value); } };
+	return {
+		data,
+		getItem: key => data.get(key) ?? null,
+		setItem: (key, value) => {
+			data.set(key, value);
+		},
+	};
 };
-const broken: FoldStorage = { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } };
+const broken: FoldStorage = {
+	getItem: () => {
+		throw new Error("denied");
+	},
+	setItem: () => {
+		throw new Error("denied");
+	},
+};
 
 test("the section is collapsed until opened, and the choice persists", () => {
 	const storage = memory();

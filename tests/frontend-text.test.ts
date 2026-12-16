@@ -6,7 +6,16 @@ import { outdatedText } from "../src/review.ts";
 import { modelText } from "../src/settings.ts";
 
 const job = (fields: Partial<JobStatus>): JobStatus => ({
-	kind: "import", model: "Model A", total: 0, done: 0, written: 0, empty: 0, failed: 0, running: false, cancelled: false, ...fields,
+	kind: "import",
+	model: "Model A",
+	total: 0,
+	done: 0,
+	written: 0,
+	empty: 0,
+	failed: 0,
+	running: false,
+	cancelled: false,
+	...fields,
 });
 
 test("a running job shows its progress and model", () => {
@@ -36,7 +45,10 @@ test("a finished rewrite counts suggestions", () => {
 
 test("a cancelled job says so before what it finished", () => {
 	assert.equal(jobText(job({ cancelled: true, total: 5, done: 2, written: 2 })), "Cancelled. Drafted 2 entries for review.");
-	assert.equal(jobText(job({ kind: "rewrite", cancelled: true, total: 5, done: 1, written: 0, failed: 1 })), "Cancelled. Suggested 0 rewrites for review. 1 request failed.");
+	assert.equal(
+		jobText(job({ kind: "rewrite", cancelled: true, total: 5, done: 1, written: 0, failed: 1 })),
+		"Cancelled. Suggested 0 rewrites for review. 1 request failed.",
+	);
 });
 
 test("a job with nothing to do says there was nothing", () => {

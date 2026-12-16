@@ -57,7 +57,11 @@ function isoDate(value: unknown, fallback: string): string {
 /** Parse and validate an export without changing anything; throws on any invalid entry. */
 export function parseJsonExport(raw: string, now = new Date()): Entry[] {
 	let data: unknown;
-	try { data = JSON.parse(raw); } catch { throw new Error(INVALID); }
+	try {
+		data = JSON.parse(raw);
+	} catch {
+		throw new Error(INVALID);
+	}
 	const value = data as Partial<JsonExport> | null;
 	if (!value || value.format !== EXPORT_FORMAT || !Array.isArray(value.entries)) throw new Error(INVALID);
 	if (value.version !== EXPORT_VERSION) throw new Error("This export comes from a newer Mistracker. Update Mistracker, then import it. Nothing was imported.");
@@ -71,7 +75,11 @@ export function parseJsonExport(raw: string, now = new Date()): Entry[] {
 		if (seen.has(id)) throw new Error(`Entry ${index + 1} repeats an id. Nothing was imported.`);
 		seen.add(id);
 		let fields;
-		try { fields = validateFields(input); } catch (error) { throw new Error(`Entry ${index + 1}: ${errorText(error)} Nothing was imported.`); }
+		try {
+			fields = validateFields(input);
+		} catch (error) {
+			throw new Error(`Entry ${index + 1}: ${errorText(error)} Nothing was imported.`);
+		}
 		const createdAt = isoDate(input.createdAt, stamp);
 		const updatedAt = isoDate(input.updatedAt, createdAt);
 		return {

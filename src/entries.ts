@@ -77,7 +77,10 @@ export function entryOperations(store: Store, notify: () => void) {
 			const entry = entryOf(store, input.id, "saved");
 			const rewrite = entry.rewrite;
 			if (!rewrite) throw new Error("That entry has no suggested rewrite.");
-			const fields = mergeFields({ ...pickFields(entry), concept: rewrite.concept, whyHappened: rewrite.whyHappened, howToAvoid: rewrite.howToAvoid }, input.edits);
+			const fields = mergeFields(
+				{ ...pickFields(entry), concept: rewrite.concept, whyHappened: rewrite.whyHappened, howToAvoid: rewrite.howToAvoid },
+				input.edits,
+			);
 			const updated = store.change(state => {
 				const { rewrite: _done, ...rest } = state.entries[entry.id]!;
 				const next: Entry = { ...rest, ...fields, style: rewrite.style, updatedAt: new Date().toISOString() };
