@@ -64,7 +64,7 @@ export function checkDraft(result: unknown, input: DraftInput): EntryFields | nu
 	if (entry === null) return null;
 	const fields = validateFields(entry);
 	if (!input.causes.includes(fields.cause)) {
-		throw new Error(`cause must be ${input.causes.length > 1 ? "one of " : ""}${input.causes.map(cause => `"${cause}"`).join(", ")} for this problem's miss class.`);
+		throw new Error(`Cause must be ${input.causes.length > 1 ? "one of " : ""}${input.causes.map(cause => `"${cause}"`).join(", ")} for this problem's miss class.`);
 	}
 	return fields;
 }

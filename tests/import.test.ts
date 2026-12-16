@@ -95,7 +95,7 @@ test("a failed draft is not recorded, so the next import retries it", async () =
 	await call("start-import");
 	const job = await jobDone();
 	assert.equal(job.failed, 1);
-	assert.match(job.error, /cause must be "Misconception"/);
+	assert.match(job.error, /Cause must be "Misconception"/);
 	assert.equal((await call("scan-sessions")).problems, 1);
 });
 

@@ -103,11 +103,13 @@ test("startup prunes pending, dismissed and deleted entries older than 7 days", 
 
 test("rejects invalid fields", async () => {
 	const { call, tool } = setup();
-	await assert.rejects(tool().execute("x", { ...fields, cause: "careless" }), /cause must be one of/);
-	await assert.rejects(tool().execute("x", { ...fields, concept: "  " }), /concept/);
+	await assert.rejects(tool().execute("x", { ...fields, cause: "careless" }), /^Error: Cause must be one of: Misconception, /);
+	await assert.rejects(tool().execute("x", { ...fields, concept: "  " }), { message: "Concept is required." });
 	const id = (await tool().execute("y", fields)).details.proposalId;
 	await assert.rejects(async () => call("save-proposal", { id, edits: { bogus: 1 } }), /Unknown field/);
-	await assert.rejects(async () => call("save-proposal", { id, edits: { subject: "x".repeat(81) } }), /subject/);
+	await assert.rejects(async () => call("save-proposal", { id, edits: { subject: "x".repeat(81) } }), { message: "Subject must be at most 80 characters." });
+	await assert.rejects(async () => call("save-proposal", { id, edits: { whyHappened: "" } }), { message: "Why it happened is required." });
+	await assert.rejects(async () => call("save-proposal", { id, edits: { howToAvoid: "x".repeat(2001) } }), { message: "How to avoid must be at most 2000 characters." });
 });
 
 test("unknown session still records the proposal", async () => {
@@ -252,7 +254,7 @@ test("import refuses invalid files without changing anything", async () => {
 	await assert.rejects(async () => call("import-json", { text: JSON.stringify({ format: "mistracker-export", version: 9, entries: [] }) }), /newer Mistracker/);
 	const good = { ...fields, id: "x", createdAt: new Date().toISOString() };
 	const bad = { ...fields, id: "y", cause: "careless" };
-	await assert.rejects(async () => call("import-json", { text: JSON.stringify({ format: "mistracker-export", version: 1, entries: [good, bad] }) }), /Entry 2: cause/);
+	await assert.rejects(async () => call("import-json", { text: JSON.stringify({ format: "mistracker-export", version: 1, entries: [good, bad] }) }), /Entry 2: Cause must be one of/);
 	assert.equal((await call("list-entries")).entries.length, 0);
 });
 
