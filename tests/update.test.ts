@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -37,12 +38,14 @@ function installed(version = "0.3.0") {
 	return { plugin, dist };
 }
 
-function fakeFetch(version: string, zip: Buffer, release: { body?: string } = {}): Fetch {
-	const { body } = release;
+function fakeFetch(version: string, zip: Buffer, release: { body?: string; digest?: string; size?: number } = {}): Fetch {
+	const { body, ...asset } = release;
 	return async url => url.includes("api.github.com")
-		? new Response(JSON.stringify({ tag_name: `v${version}`, body, assets: [{ name: `mistracker-${version}.zip`, browser_download_url: `https://example.test/mistracker-${version}.zip` }] }))
+		? new Response(JSON.stringify({ tag_name: `v${version}`, body, assets: [{ name: `mistracker-${version}.zip`, browser_download_url: `https://example.test/mistracker-${version}.zip`, ...asset }] }))
 		: new Response(new Uint8Array(zip));
 }
+
+const sha256 = (data: Buffer) => crypto.createHash("sha256").update(data).digest("hex");
 
 test("versions compare numerically", () => {
 	assert.ok(compareVersions("0.10.0", "0.9.9") > 0);
@@ -75,6 +78,22 @@ test("refuses a release that needs a newer LearnHarness than this copy's", () =>
 	assert.ok(distFromZip(releaseZip("0.4.0", { manifest: manifest("0.5.9") }), "0.4.0", FLOOR).has("main.js"), "a lower requirement installs");
 });
 
+test("an unpacked size over the budget is refused before inflating", () => {
+	const zip = releaseZip("0.4.0", { extra: { "big.txt": "x".repeat(4096) } });
+	assert.ok(readZip(zip).has("mistracker/dist/big.txt"));
+	assert.throws(() => readZip(zip, 4096), /too large when unpacked/);
+});
+
+test("a deflated file that unpacks past its declared size is refused", () => {
+	const zip = releaseZip("0.4.0");
+	const name = Buffer.from("mistracker/dist/main.js");
+	let entry = zip.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+	while (!zip.subarray(entry + 46, entry + 46 + name.length).equals(name)) entry = zip.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]), entry + 4);
+	assert.equal(zip.readUInt16LE(entry + 10), 8, "main.js is deflated");
+	zip.writeUInt32LE(10, entry + 24);
+	assert.throws(() => readZip(zip), /cannot unpack mistracker\/dist\/main.js/);
+});
+
 test("checks GitHub and installs the new dist, keeping data", async () => {
 	const { plugin, dist } = installed();
 	const fetcher = fakeFetch("0.4.0", releaseZip("0.4.0"));
@@ -101,6 +120,39 @@ test("the check warns from the release notes before anything is downloaded", asy
 	assert.equal((await checkForUpdate("0.3.0", notes(`Requires LearnHarness ${FLOOR} or newer.`), options)).newer, true);
 	assert.equal((await checkForUpdate("0.4.0", notes("Requires LearnHarness 9.9.9 or newer."), options)).newer, false, "no complaint when there is nothing to install");
 	assert.deepEqual(downloads, []);
+});
+
+test("installs only a download that matches the release's checksum and size", async () => {
+	const zip = releaseZip("0.4.0");
+	const good = fakeFetch("0.4.0", zip, { digest: `sha256:${sha256(zip).toUpperCase()}`, size: zip.length });
+	const { dist } = installed();
+	await installUpdate(await checkForUpdate("0.3.0", good, options), dist, good, options);
+	assert.equal(JSON.parse(fs.readFileSync(path.join(dist, "manifest.json"), "utf8")).version, "0.4.0");
+
+	const other = installed();
+	const tampered = fakeFetch("0.4.0", zip, { digest: `sha256:${sha256(Buffer.from("something else"))}` });
+	await assert.rejects(installUpdate(await checkForUpdate("0.3.0", tampered, options), other.dist, tampered, options), /doesn't match the release's checksum/);
+	const short = fakeFetch("0.4.0", zip, { size: zip.length + 1 });
+	await assert.rejects(installUpdate(await checkForUpdate("0.3.0", short, options), other.dist, short, options), /incomplete/);
+	assert.equal(JSON.parse(fs.readFileSync(path.join(other.dist, "manifest.json"), "utf8")).version, "0.3.0", "nothing was installed");
+});
+
+test("refuses an oversized download", async () => {
+	const zip = releaseZip("0.4.0");
+	const listed = fakeFetch("0.4.0", zip, { size: 21 * 1024 * 1024 });
+	await assert.rejects(checkForUpdate("0.3.0", listed, options), /unexpectedly large/);
+
+	const { dist } = installed();
+	const info = await checkForUpdate("0.3.0", fakeFetch("0.4.0", zip), options);
+	const declared: Fetch = async () => new Response(new Uint8Array(zip), { headers: { "content-length": String(21 * 1024 * 1024) } });
+	await assert.rejects(installUpdate(info, dist, declared, options), /unexpectedly large/);
+	let pulled = 0;
+	const endless: Fetch = async () => new Response(new ReadableStream({
+		pull(controller) { pulled++; controller.enqueue(new Uint8Array(1024 * 1024)); },
+	}));
+	await assert.rejects(installUpdate(info, dist, endless, options), /unexpectedly large/);
+	assert.ok(pulled <= 22, "the download stops soon after passing the limit");
+	assert.equal(JSON.parse(fs.readFileSync(path.join(dist, "manifest.json"), "utf8")).version, "0.3.0");
 });
 
 test("a failed swap leaves the old dist in place", () => {
