@@ -8,7 +8,7 @@
     "sdk": "node ../learnharness/scripts/build-plugin-types.mjs .sdk",
     "build": "node scripts/build.mjs",
     "install-dev": "node scripts/install-dev.mjs",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc -p tsconfig.browser.json && tsc -p tsconfig.node.json && tsc -p tsconfig.frontend-tests.json",
     "test": "tsx --test tests/*.test.ts",
     "package": "npm run build && node scripts/package.mjs",
     "verify-zip": "tsx scripts/verify-zip.mjs"

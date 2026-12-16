@@ -1,0 +1,14 @@
+// Frontend code (dist/main.js) and the shared contract, with the DOM and no Node types.
+// The SDK's provider types reach @types/node through undici-types, so Node globals
+// such as Buffer and process still type-check here.
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": []
+  },
+  "include": [
+    "src/main.ts", "src/card.ts", "src/library.ts", "src/review.ts", "src/review-fold.ts", "src/settings.ts",
+    "src/job-line.ts", "src/form.ts", "src/ui-common.ts", "src/search.ts", "src/contract.ts"
+  ]
+}

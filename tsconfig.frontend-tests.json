@@ -1,0 +1,9 @@
+// Tests that run frontend code under node:test need both DOM and Node types.
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node"]
+  },
+  "include": ["tests/button.test.ts", "tests/frontend-text.test.ts"]
+}
