@@ -105,6 +105,13 @@ export function openStore(directory: string): Store {
 	};
 }
 
+/** Saved entries, newest first. */
+export function savedEntries(state: StoreState): Entry[] {
+	return Object.values(state.entries)
+		.filter(entry => entry.status === "saved")
+		.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
 /** Distinct subject names of saved entries, most used first. */
 export function savedSubjects(state: StoreState): string[] {
 	const counts = new Map<string, number>();

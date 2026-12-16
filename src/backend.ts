@@ -4,7 +4,7 @@ import { draftWorker, rewriteWorker } from "./drafting.ts";
 import { entryOperations } from "./entries.ts";
 import { WRITING_RULES, practiceInstructions } from "./instructions.ts";
 import { createJobs } from "./jobs.ts";
-import { openStore, outdatedEntries, pruneEntries, reviewEntries, savedSubjects, styleKey } from "./store.ts";
+import { openStore, outdatedEntries, pruneEntries, reviewEntries, savedEntries, savedSubjects, styleKey } from "./store.ts";
 import { createProposeTool } from "./tool.ts";
 import { updateOperations } from "./update.ts";
 
@@ -42,10 +42,7 @@ export function activate(ctx: PluginBackendContext): void {
 
 		"list-entries": () => {
 			const state = store.get();
-			const entries = Object.values(state.entries)
-				.filter(entry => entry.status === "saved")
-				.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-			return { entries, subjects: savedSubjects(state), review: reviewEntries(state), outdated: outdatedEntries(state, currentStyle()).length, job: jobs.current() };
+			return { entries: savedEntries(state), subjects: savedSubjects(state), review: reviewEntries(state), outdated: outdatedEntries(state, currentStyle()).length, job: jobs.current() };
 		},
 
 		"get-settings": async () => ({ settings: store.get().settings, defaultRules: WRITING_RULES, ...await jobs.modelChoice() }),

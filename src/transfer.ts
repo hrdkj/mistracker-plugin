@@ -1,6 +1,6 @@
 /** Export saved entries as Markdown or JSON, and import a JSON export. */
 import { validateFields, type Entry } from "./contract.ts";
-import { savedSubjects, type StoreState } from "./store.ts";
+import { savedEntries, savedSubjects, type StoreState } from "./store.ts";
 
 export const EXPORT_FORMAT = "mistracker-export";
 export const EXPORT_VERSION = 1;
@@ -10,12 +10,6 @@ export interface JsonExport {
 	version: typeof EXPORT_VERSION;
 	exportedAt: string;
 	entries: Entry[];
-}
-
-function savedEntries(state: StoreState): Entry[] {
-	return Object.values(state.entries)
-		.filter(entry => entry.status === "saved")
-		.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 const day = (iso: string) => iso.slice(0, 10);
