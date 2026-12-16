@@ -152,7 +152,7 @@ Needs Node 22.2 or newer and a LearnHarness checkout next to this repository at 
 ```sh
 npm run sdk            # generate .sdk/ type definitions from ../learnharness
 npm ci
-npm run typecheck && npm test
+npm run lint && npm run typecheck && npm test
 npm run build          # writes dist/
 npm run install-dev    # copies dist/ into ../learnharness/data/plugins/mistracker
 npm run package        # writes release/mistracker-<version>.zip
