@@ -82,12 +82,7 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 					timeoutMs: TASK_TIMEOUT_MS,
 				});
 				activeTasks.add(task.id);
-				let outcome;
-				try {
-					outcome = await ctx.workers.wait(task.id, ctx.signal);
-				} finally {
-					activeTasks.delete(task.id);
-				}
+				const outcome = await ctx.workers.wait(task.id, ctx.signal).finally(() => activeTasks.delete(task.id));
 				if (ctx.signal.aborted) return;
 				if (outcome.status === "succeeded") {
 					const kind = item.apply(outcome.result);
@@ -253,7 +248,7 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 				const fields = checkRewrite(result);
 				const kind = store.change(state => {
 					const current = Object.hasOwn(state.entries, entry.id) ? state.entries[entry.id] : undefined;
-					if (!current || current.status !== "saved" || current.rewrite || entryStyle(current) === style || edited(current, basis)) return "skipped" as const;
+					if (current?.status !== "saved" || current.rewrite || entryStyle(current) === style || edited(current, basis)) return "skipped" as const;
 					current.rewrite = { ...fields, style, createdAt: new Date().toISOString() };
 					return "written" as const;
 				});

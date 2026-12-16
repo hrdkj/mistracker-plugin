@@ -119,7 +119,7 @@ export function entryOperations(store: Store, notify: () => void) {
 		},
 
 		"export-markdown": () => ({ filename: `mistracker-${stamp()}.md`, content: exportMarkdown(store.get()) }),
-		"export-json": () => ({ filename: `mistracker-${stamp()}.json`, content: JSON.stringify(exportJson(store.get()), null, "\t") + "\n" }),
+		"export-json": () => ({ filename: `mistracker-${stamp()}.json`, content: `${JSON.stringify(exportJson(store.get()), null, "\t")}\n` }),
 
 		"import-json": input => {
 			if (typeof input.text !== "string") throw new Error("Choose a Mistracker JSON export to import.");

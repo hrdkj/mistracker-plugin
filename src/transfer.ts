@@ -1,6 +1,6 @@
 /** Export saved entries as Markdown or JSON, and import a JSON export. */
 import { problemKey } from "./backfill.ts";
-import { validateFields, type Entry } from "./contract.ts";
+import { validateFields, type Entry, type EntryFields } from "./contract.ts";
 import { savedEntries, savedSubjects, type StoreState } from "./store.ts";
 import { asRecord, errorText } from "./util.ts";
 
@@ -32,7 +32,7 @@ export function exportMarkdown(state: StoreState, now = new Date()): string {
 			lines.push("", "**Why:**", "", entry.whyHappened, "", "**How to avoid:**", "", entry.howToAvoid);
 		}
 	}
-	return lines.join("\n") + "\n";
+	return `${lines.join("\n")}\n`;
 }
 
 export function exportJson(state: StoreState, now = new Date()): JsonExport {
@@ -74,7 +74,7 @@ export function parseJsonExport(raw: string, now = new Date()): Entry[] {
 		if (!ENTRY_ID.test(id)) throw new Error(`Entry ${index + 1} has an invalid id. Nothing was imported.`);
 		if (seen.has(id)) throw new Error(`Entry ${index + 1} repeats an id. Nothing was imported.`);
 		seen.add(id);
-		let fields;
+		let fields: EntryFields;
 		try {
 			fields = validateFields(input);
 		} catch (error) {

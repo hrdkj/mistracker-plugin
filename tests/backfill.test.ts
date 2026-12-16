@@ -66,7 +66,7 @@ test("an errored conclude does not count", () => {
 test("practice instructions add the learner's style only when there is one", () => {
 	assert.equal(practiceInstructions(""), PRACTICE_INSTRUCTIONS);
 	assert.equal(practiceInstructions("   "), PRACTICE_INSTRUCTIONS);
-	assert.ok(practiceInstructions("Use Hindi.").startsWith(PRACTICE_INSTRUCTIONS + "\n\n### The learner's writing preferences"));
+	assert.ok(practiceInstructions("Use Hindi.").startsWith(`${PRACTICE_INSTRUCTIONS}\n\n### The learner's writing preferences`));
 });
 
 test("a miss class that names an inherited property is not a miss", () => {

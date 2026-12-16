@@ -122,6 +122,7 @@
 .mt-root .mt-settings-status { margin: 6px 0 0; color: var(--muted-foreground, #8889); }
 .mt-root .mt-settings-status:empty { display: none; }
 .mt-root.mt-settings .mt-error { font-size: 12px; }
+/* biome-ignore lint/complexity/noImportantStyles: host controls and our own display rules must not show hidden elements. */
 .mt-root [hidden] { display: none !important; }
 
 /* Settings: writing style and model */
