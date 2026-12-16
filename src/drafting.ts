@@ -4,7 +4,7 @@ import type { PluginBackendContext } from "learnharness-plugin-api";
 import { validateField, validateFields, type Cause, type Entry, type EntryFields, type RewriteFields } from "./contract.ts";
 import type { ProblemContext } from "./backfill.ts";
 import { WHEN_RULES, WRITING_RULES, customStyleSection } from "./instructions.ts";
-import { ENTRY_PARAMETERS } from "./tool.ts";
+import { DRAFT_RESULT_SCHEMA, REWRITE_RESULT_SCHEMA } from "./schema.ts";
 
 type WorkerDefinition = Parameters<PluginBackendContext["workers"]["register"]>[0];
 
@@ -42,22 +42,6 @@ export const REWRITE_INSTRUCTIONS = [
 	`${SUBMIT} Submit \`{"concept", "whyHappened", "howToAvoid"}\`.`,
 ].join("\n");
 
-const fieldSchema = ENTRY_PARAMETERS.properties;
-
-export const DRAFT_RESULT_SCHEMA = {
-	type: "object",
-	properties: { entry: { anyOf: [ENTRY_PARAMETERS, { type: "null" }] } },
-	required: ["entry"],
-	additionalProperties: false,
-};
-
-export const REWRITE_RESULT_SCHEMA = {
-	type: "object",
-	properties: { concept: fieldSchema.concept, whyHappened: fieldSchema.whyHappened, howToAvoid: fieldSchema.howToAvoid },
-	required: ["concept", "whyHappened", "howToAvoid"],
-	additionalProperties: false,
-};
-
 /** Check a draft result; throws feedback the model can act on. Returns trimmed fields or null. */
 export function checkDraft(result: unknown, input: DraftInput): EntryFields | null {
 	const entry = (result as { entry?: unknown } | null)?.entry;
@@ -82,14 +66,14 @@ export function checkRewrite(result: unknown): RewriteFields {
 export const draftWorker: WorkerDefinition = {
 	id: DRAFT_WORKER,
 	instructions: DRAFT_INSTRUCTIONS,
-	resultSchema: DRAFT_RESULT_SCHEMA as never,
+	resultSchema: DRAFT_RESULT_SCHEMA,
 	validateResult: (result, context) => { checkDraft(result, context.input as DraftInput); },
 };
 
 export const rewriteWorker: WorkerDefinition = {
 	id: REWRITE_WORKER,
 	instructions: REWRITE_INSTRUCTIONS,
-	resultSchema: REWRITE_RESULT_SCHEMA as never,
+	resultSchema: REWRITE_RESULT_SCHEMA,
 	validateResult: result => { checkRewrite(result); },
 };
 
