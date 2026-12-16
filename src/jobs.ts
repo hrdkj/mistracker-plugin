@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 import type { PluginBackendContext, PluginModelSpec } from "learnharness-plugin-api";
 import { JOB_TOPIC, type Entry, type Handlers, type JobStatus, type ModelChoice } from "./contract.ts";
-import { findMissedProblems, problemForEntry, type MissedProblem, type ProblemContext, type SessionRecord } from "./backfill.ts";
+import { findMissedProblems, problemForEntry, problemKey, type MissedProblem, type ProblemContext, type SessionRecord } from "./backfill.ts";
 import { DRAFT_WORKER, REWRITE_WORKER, checkDraft, checkRewrite, draftPrompt, rewritePrompt, type DraftInput, type RewriteInput } from "./drafting.ts";
 import { entryStyle, knownSubjects, outdatedEntries, sessionSubjects, styleKey, type Store } from "./store.ts";
 
@@ -117,10 +117,13 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 		try { return ctx.learning.getSession(id); } catch { return null; }
 	};
 
-	/** Missed problems in practice sessions that no import has handled yet. Busy sessions are
-	 * left for later: the practice agent may still be proposing an entry there. */
+	/** Missed problems in practice sessions that no import has handled yet and that have no
+	 * entry already (one restored from a backup, say). Busy sessions are left for later: the
+	 * practice agent may still be proposing an entry there. */
 	const scan = () => {
-		const handled = store.get().imports;
+		const state = store.get();
+		const handled = new Set(Object.keys(state.imports));
+		for (const entry of Object.values(state.entries)) handled.add(problemKey(entry.chatId, entry.toolCallId));
 		const sessions = ctx.learning.listSessions().filter(session => session.kind === "practice");
 		const problems: MissedProblem[] = [];
 		let busy = 0;
@@ -128,7 +131,7 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 			if (summary.busy || summary.compacting) { busy++; continue; }
 			const session = readSession(summary.id);
 			if (!session) continue;
-			for (const problem of findMissedProblems(session)) if (!handled[problem.key]) problems.push(problem);
+			for (const problem of findMissedProblems(session)) if (!handled.has(problem.key)) problems.push(problem);
 		}
 		return { sessions: sessions.length, busy, problems };
 	};

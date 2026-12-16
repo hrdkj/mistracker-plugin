@@ -233,3 +233,30 @@ test("a rewrite is checked field by field, without a subject or cause", () => {
 	assert.throws(() => checkRewrite({ ...rewrite, whyHappened: " " }), { message: "Why it happened is required." });
 	assert.throws(() => checkRewrite(null), { message: "Concept is required." });
 });
+
+test("restoring a JSON backup on a fresh data folder does not draft its imported entries again", async () => {
+	const source = host();
+	await source.call("start-import");
+	await source.jobDone();
+	const [draft] = (await source.call("list-entries")).review;
+	await source.call("save-proposal", { id: draft.id });
+	const backup = (await source.call("export-json")).content;
+
+	const target = host();
+	assert.equal((await target.call("scan-sessions")).problems, 2);
+	await target.call("import-json", { text: backup });
+	assert.equal((await target.call("scan-sessions")).problems, 1, "only the problem without an entry is offered");
+	const stored = JSON.parse(fs.readFileSync(path.join(target.dataDirectory, STORE_FILE), "utf8"));
+	assert.equal(stored.imports["s1:c1"].entryId, draft.id);
+});
+
+test("scan skips a problem that already has an entry, even with no import record", async () => {
+	const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "mistracker-test-"));
+	const now = new Date().toISOString();
+	const entry = { ...fields, id: "restored", status: "saved", origin: "import", chatId: "s1", sessionTitle: "", problemStatement: "", toolCallId: "c1", createdAt: now, updatedAt: now };
+	fs.writeFileSync(path.join(dataDirectory, STORE_FILE), JSON.stringify({ version: 2, revision: 1, entries: { restored: entry } }));
+	const { call } = host({ sessions: [practice] });
+	const restored = setup(dataDirectory, { sessions: [practice] });
+	assert.equal((await call("scan-sessions")).problems, 2);
+	assert.equal((await restored.call("scan-sessions")).problems, 1);
+});

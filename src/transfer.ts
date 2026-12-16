@@ -1,4 +1,5 @@
 /** Export saved entries as Markdown or JSON, and import a JSON export. */
+import { problemKey } from "./backfill.ts";
 import { validateFields, type Entry } from "./contract.ts";
 import { savedEntries, savedSubjects, type StoreState } from "./store.ts";
 
@@ -86,11 +87,17 @@ export function parseJsonExport(raw: string, now = new Date()): Entry[] {
 
 /** Merge imported entries into the library. A new entry is added; a pending, dismissed or
  * deleted entry with the same id is replaced by the saved import; a saved entry is replaced
- * only when the import was edited more recently. Returns how many were added, updated and skipped. */
-export function addImported(state: StoreState, entries: Entry[]): { added: number; updated: number; skipped: number } {
+ * only when the import was edited more recently. An entry drafted from a past session also
+ * marks its problem as handled, so **Find problems** does not draft (and pay for) it again.
+ * Returns how many were added, updated and skipped. */
+export function addImported(state: StoreState, entries: Entry[], now = new Date()): { added: number; updated: number; skipped: number } {
 	let added = 0;
 	let updated = 0;
 	for (const entry of entries) {
+		if (entry.origin === "import" && entry.chatId && entry.toolCallId) {
+			const key = problemKey(entry.chatId, entry.toolCallId);
+			if (!Object.hasOwn(state.imports, key)) state.imports[key] = { at: now.toISOString(), entryId: entry.id };
+		}
 		const existing = state.entries[entry.id];
 		if (existing?.status === "saved") {
 			if (!(Date.parse(entry.updatedAt) > Date.parse(existing.updatedAt))) continue;
