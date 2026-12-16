@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=22.2"
+  },
   "scripts": {
     "sdk": "node ../learnharness/scripts/build-plugin-types.mjs .sdk",
     "build": "node scripts/build.mjs",

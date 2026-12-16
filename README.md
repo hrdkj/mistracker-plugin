@@ -146,7 +146,7 @@ newer, update** to install it.
 
 ## Build from source
 
-Needs Node 22+ and a LearnHarness checkout next to this repository at `../learnharness`
+Needs Node 22.2 or newer and a LearnHarness checkout next to this repository at `../learnharness`
 (used only to generate the type-only plugin SDK).
 
 ```sh
