@@ -32,6 +32,19 @@ export function childScope(parent: AbortSignal): AbortController {
 	return controller;
 }
 
+/** Reorder and update `parent`'s children to match `desired` without detaching nodes already in place. */
+export function reconcileChildren(parent: Element, desired: readonly Element[]): void {
+	const keep = new Set(desired);
+	for (const child of [...parent.children]) {
+		if (!keep.has(child)) child.remove();
+	}
+	let cursor = parent.firstElementChild;
+	for (const node of desired) {
+		if (node === cursor) cursor = cursor.nextElementSibling;
+		else parent.insertBefore(node, cursor);
+	}
+}
+
 /** The host keeps a button clickable while its action runs and draws a disabled state only on
  * its next render, so a second click would repeat the request. `running` covers that gap. */
 export function button(ctx: PluginFrontendContext, container: HTMLElement, signal: AbortSignal, props: PluginButtonProps): void {
