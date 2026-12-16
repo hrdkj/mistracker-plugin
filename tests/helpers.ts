@@ -82,7 +82,7 @@ export function setup(dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "mis
 		cancel: (id: string) => { cancelled.push(id); },
 	};
 	const ctx = {
-		manifest: { id: "mistracker", version: "0.3.0" },
+		manifest: { id: "mistracker", version: "0.3.0", minAppVersion: "0.6.0" },
 		directory: path.join(dataDirectory, "..", "dist"),
 		dataDirectory,
 		signal: controller.signal,

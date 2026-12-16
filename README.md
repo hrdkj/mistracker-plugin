@@ -135,6 +135,11 @@ To update from 0.3.0 onwards, click **Check for updates** in Mistracker's settin
 versions update by hand: replace `mistracker/dist/` with the new version and restart.
 Either way, your entries live in the sibling `mistracker/data/` folder and are kept.
 
+**Update** checks the download against the release's checksum before installing it. It won't
+install a version that needs a newer LearnHarness than your installed Mistracker asks for,
+because Mistracker can't tell which LearnHarness you have and the new version might not load.
+In that case, update LearnHarness if you need to, then install the new version by hand.
+
 > Community plugins run with the same access as LearnHarness itself. Install code you trust.
 
 ## Build from source
