@@ -1,195 +1,149 @@
-# Mistracker for LearnHarness
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/banner-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/banner-light.png">
+    <img src="docs/banner-dark.png" alt="Mistracker for LearnHarness" width="380">
+  </picture>
+</p>
 
-A mistake tracker that fills itself while you practice.
+<p align="center"><strong>A mistake tracker for LearnHarness that fills itself while you practice.</strong></p>
 
-When the LearnHarness **practice agent** concludes a problem where your answer exposed
-a real gap in your thinking, it drafts one mistake entry: what concept you missed, *why*
-it happened and *how to avoid it* next time. You change it right on the card if you
-want, then **Save** or **Dismiss** it in the session. Saved entries live in a **Mistracker**
-view, with a box for each subject. Open a box to see that subject's table, built for a quick
-review before an exam. A search box finds entries by every word you type, in any order,
-across all of their text.
+<p align="center">
+  <a href="#why-track-mistakes">Why track mistakes</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#settings-and-backups">Settings & backups</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#build-from-source">Development</a>
+</p>
 
-![A proposed mistake entry in a practice session](docs/card.png)
+When a LearnHarness **practice agent** concludes a problem and spots a real gap in your reasoning, it proposes a structured mistake card right inside the session. Tweak any field in place if you want, click **Save**, and review every entry later in a searchable library organized by subject.
 
-![The Mistracker library, with a box for each subject](docs/subjects.png)
+| Feature | What it gives you |
+|---|---|
+| **In-session proposals** | Captures the concept, *why* your reasoning slipped, and *how to avoid* it right below the concluded problem |
+| **Actionable causes** | Color-coded tags separate wrong ideas, recall slips, wrong steps, and clunkier correct methods |
+| **Live inline editing** | Click any title, note, subject, or cause to edit Markdown and LaTeX right where you read it |
+| **Subject library** | Organized subject boxes, folded lists, instant multi-word search, and customizable subject icons |
+| **Past sessions & backups** | Import missed problems from older sessions, customize the writing style, and export to Markdown or JSON |
 
-![One subject's mistakes in the library](docs/library.png)
+## Why track mistakes?
 
-## What gets proposed (and what doesn't)
+Grinding dozens of similar practice problems hoping your score improves is slow because repeating the surface steps hides *why* a breakdown happened. Fixing the underlying gap lets five focused problems teach you more than a hundred variations of the same drill.
 
-The agent is told to stay quiet unless the miss is worth remembering:
+Every entry is designed around four questions that make practice compound:
+
+- **What was being tested?** Pinning the exact concept turns a missed question into a searchable pattern rather than a forgotten chat.
+- **What kind of breakdown happened?** Separating a misconception from a memory lapse—or noticing a clumsy **Better method** even when you got the right answer—keeps lucky guesses from slipping by.
+- **Why did it happen?** Tracing the exact wrong assumption exposes what caused the step to break.
+- **How will you avoid it next time?** Writing a concrete cue and rule gives your brain something actionable to check the next time that pattern appears.
+
+Putting those fixes into your own words is where the learning sticks, and once asking those four checks becomes automatic, you make far fewer repeat mistakes.
+
+## How it works
+
+### 1. Proposed right in your practice session
+
+While you practice, the agent stays quiet for minor slips and steps in only when a real gap shows up after a problem is concluded:
 
 | Your answer | Proposal? |
 |---|---|
-| A conceptual gap, a misapplied method, or a missing fact or formula | One entry |
+| A conceptual gap, a misapplied rule, or a missing fact or formula | One entry |
+| Two separate major gaps in one problem | Two entries (one per gap, at most two) |
+| A correct answer reached with an awkward or error-prone method | One entry (**Better method**) |
+| A mistake you caught and fixed before submitting | No |
 | A one-off arithmetic slip or typo | No |
-| A mistake you caught and fixed yourself before answering | No |
-| A correct answer, but with a clearly worse method than the standard one | One entry (Better method) |
-| A correct answer with a sound method | No |
+| A sound answer with a solid method | No |
 
-One entry per problem, for the bigger gap, and only after the agent concludes it. When an
-answer shows two separate gaps that are both major, you get one entry for each, never more
-than two. Each entry covers one gap. The agent reuses
-your existing subjects where they fit, so entries group cleanly. It never mentions the
-tracker in its replies; the card is the only trace.
+Each card drafts the concept, subject, cause, **Why it happened**, and **How to avoid** (with full Markdown, LaTeX math, and code highlighting). Click **Save** to file it, **Dismiss** to skip it, or click any line on the card to rewrite it in your own words first—clicking **Save** keeps your edits, and **Dismiss** leaves an **Undo** link on the card for 7 days. The agent never breaks flow to talk about the tracker unless you ask.
 
-Each entry has:
+<p align="center">
+  <img src="docs/session-card.png" alt="A proposed mistake card inside a LearnHarness practice session">
+</p>
 
-- Subject and concept (the concept renders Markdown and LaTeX)
-- Cause: Misconception, Mix-up, Never learned, Forgot, Didn't apply, Wrong steps or
-  Better method. The practice agent picks it to match the miss class it gave when
-  concluding. Its chip is colored by the kind of fix: rose for a wrong idea
-  (Misconception, Mix-up), amber for recall (Never learned, Forgot, Didn't apply), blue
-  for Wrong steps and green for Better method
-- Why it happened: the exact step you took and the wrong assumption behind it, in one or
-  two first-person sentences
-- How to avoid it: the cue in a problem that should trigger the fix and what to do when
-  you see it, in one or two plain sentences (Markdown, LaTeX math and code blocks
-  supported in every note)
-- The problem statement and a link back to the session. Long problems are clipped to
-  about six lines in the library, with a **Show more** toggle
+### 2. Organized by subject, tagged by fix
 
-Each subject box shows the subject's first letter on its own colour until you choose a
-picture for it (see below). Click a box to open that subject, and **All subjects** to go back. A search
-looks through every subject, wherever you start it. With only one subject, or fewer than
-eight saved mistakes, the library skips the boxes and shows the tables.
+Open **Mistracker** in the sidebar to see your saved mistakes grouped by subject. Each box displays its subject's custom icon, emoji, or initial on a distinct color, along with new additions from the past week. With only one subject or fewer than eight saved mistakes, the library skips the boxes and shows the table directly.
 
-To see every subject's table on one page, click **Show list**; **Show boxes** brings the
-boxes back, and your browser remembers which you chose. In the list, click a subject's
-header to fold it away, or use **Expand all** and **Collapse all**. Your browser remembers
-which subjects you folded, and a search still shows matches inside them.
+- **Switch views freely.** Use **Show list** and **Show boxes** to toggle between cards and an expanded multi-subject view, or fold subjects with **Expand all** and **Collapse all** (your browser remembers your layout).
+- **Search everywhere at once.** **Search mistakes** matches every word you type—in any order—across concepts, problem statements, notes, causes, and LaTeX source.
+- **Jump back to the context.** Long problem statements clip cleanly with **Show more**, and each row's **Open session** button takes you straight back to the practice chat where the mistake happened.
 
-To change a subject, click the pencil on its header. **Edit subject** lets you:
+<p align="center">
+  <img src="docs/subjects.png" alt="Mistracker subject overview showing Deep Learning, Machine Learning, and Neuroscience boxes">
+</p>
 
-- rename it. Typing an existing subject's name (say, "Machine Learning" for "ML") merges
-  the two, and the merged subject keeps its own picture unless you choose a new one here
-- choose its picture from the built-in set, or type any emoji (🧠, 🦠, 🎻) in **Or an emoji**
-- choose its colour
+Every entry carries one of seven causes, tinted by the kind of repair it needs:
 
-**Letter** and the first colour go back to the defaults. A preview at the top shows the
-result as you choose. The choices are saved with your entries, and a rename keeps them.
+- **Wrong idea (rose):** `Misconception`, `Mix-up`
+- **Recall & cues (amber):** `Never learned`, `Forgot`, `Didn't apply`
+- **Execution (blue):** `Wrong steps`
+- **Refinement (green):** `Better method`
 
-![Choosing a picture and colour for a subject](docs/edit-subject.png)
+<p align="center">
+  <img src="docs/library.png" alt="Inside a subject table showing color-coded causes, code, LaTeX math, and row actions">
+</p>
 
-### Editing a mistake
+Click the pencil on any subject heading to open **Edit subject**: rename a subject (or type an existing subject's name to merge two together), pick a built-in icon or custom emoji, and choose a color. Choosing **Letter** and the first swatch returns to defaults.
 
-Every entry is editable where you read it: on the session card, in the library table and in
-**To review**. Each field shows as it will look, with Markdown, math and code rendered. Click
-the text to change it: it turns into its source (`**bold**`, `$x^2$`, `` `code` ``) with the
-cursor where you clicked, and it renders again when you click away. Your change saves at that
-moment; there is no separate Save step for edits.
+<p align="center">
+  <img src="docs/edit-subject.png" alt="Edit subject dialog for picking an icon, emoji, color, or merging subjects" width="760">
+</p>
 
-- **Enter** finishes the concept or subject. In *why it happened* and *how to avoid*, Enter
-  adds a line and **Ctrl+Enter** (**⌘ Enter** on a Mac) finishes.
-- **Escape** throws away what you typed in that field.
-- The subject and the cause are menus: click the chip and pick another. **New subject…**
-  at the end of the subject menu lets you type one.
-- In the library, the pencil on a row outlines everything you can change and shows the
-  entry's subject, so you can move it to another subject. It turns off when you click
-  outside the row, press **Escape**, or use another row's pencil.
-- If a change can't be saved, the field keeps your text, marks it in red and tells you why.
-  Click it to try again.
+### 3. Edit in place
 
-Editing is worth the few seconds: putting the mistake in your own words is part of learning
-from it.
+Every mistake is editable right where you read it—on a session card, inside any library row, or in **To review**. Click any text to switch to its Markdown or LaTeX source with your cursor placed where you clicked, then edit directly:
 
-Dismiss and Delete can be undone. A dismissed proposal keeps an **Undo** link on its
-session card, and a deleted entry collapses to an **Undo** row in the library and on its
-session card. Dismissed and deleted entries are kept for 7 days, then removed for good the
-next time LearnHarness starts. Proposals you never save or dismiss are removed the same way,
-7 days after they were proposed. Imported drafts (below) stay until you review them.
+- **Enter** saves and finishes any field (and exits a row's **Edit** mode too).
+- **Ctrl+Enter** (**⌘ Enter** on Mac) or **Shift+Enter** adds a newline inside **Why it happened** and **How to avoid**.
+- **Escape** discards changes inside an open field; pressing **Escape** again (or clicking away) turns off row edit mode.
+- **Menus & moves.** Click a **Subject** or **Cause** chip to switch it from the menu, or pick **New subject…** to create one. Use a row's **Edit** pencil to outline every editable part and reveal its subject chip when moving an entry to another subject.
+- **Safe saves & Undo.** If an edit fails validation, the field keeps your text, marks the border in red, and shows why. Deleted entries collapse to a 7-day **Undo** bar in the library and on their session card; unclaimed proposals expire after 7 days as well.
 
-## Your writing style
+<p align="center">
+  <img src="docs/inline-edit.png" alt="In-place editing of a row inside Mistracker showing live Markdown source">
+</p>
 
-In Mistracker's settings (**Settings → Community plugins → Mistracker**), **Writing style**
-takes your own instructions for how entries should read: tone, length, language, or anything
-to always include ("Write in Spanish", "Keep each note under 20 words", "In How to avoid, give
-a quick check I can do on paper"). Your style goes after the built-in rules, which you can
-read under **Show the default writing rules**. It changes how entries are written, never when
-one is proposed or which fields it has. It applies to the practice agent's next proposals,
-to imports and to rewrites. **Save style** applies it. **Reset to default** only clears the
-box: nothing changes until you select **Save style**, and **Undo** brings your text back
-until then. Once saved, entries written in your old style are offered a rewrite (see below).
+## Settings and backups
 
-## Import from practice sessions
+Open **Settings → Community plugins → Mistracker** to tailor how entries are written, catch up on older sessions, or export your library:
 
-**Import from practice sessions** in the settings finds finished practice problems where you
-had a real miss (not a slip, and not dismissed) but got no mistake entry, for example sessions
-from before you installed Mistracker. **Find problems** only reads your sessions. **Draft N
-entries** then asks a model to write one entry per problem from its transcript, or to skip a
-problem with nothing worth recording.
+- **Writing style:** Add custom instructions for length, tone, language, or checks to include after the built-in format rules (**Show the default writing rules**). Click **Save style** to apply it to future sessions, imports, and rewrites (**Reset to default** stages a reset with an **Undo** until you save).
+- **Import from practice sessions:** Click **Find problems** to scan past sessions for concluded problems with real gaps that don't have an entry yet, then **Draft N entries** to generate candidates in **To review**. Each problem is drafted at most once, and nothing is saved until you click **Save** (imported drafts stay until reviewed).
+- **Rewrites:** Whenever you change your **Writing style** or a release updates the built-in writing rules, Mistracker offers **Suggest N rewrites** for older saved entries, letting you inspect changes side by side and pick **Accept** or **Keep current**.
+- **Drafting model:** Pick a dedicated model for imports and rewrites, or leave it on **Use default** to follow your LearnHarness conversation default (falling back to your **Cheap** model slot if unset). Each drafted or rewritten entry makes one model request.
+- **Export & import:** **Export Markdown** produces a clean study sheet grouped by subject that you can read before an exam or paste into an AI to quiz you. **Export JSON** saves a complete backup; **Import JSON** merges new entries in, updates older copies only when the backup has newer edits, and preserves import scan records so restored problems aren't drafted twice.
 
-Drafts wait under **To review (N)** at the top of the library. Change anything in place, then
-**Save** or **Dismiss**. The section is folded by default so your saved mistakes stay in view; click its
-header to open or close it. Your browser remembers the choice, and the section opens by
-itself when an import or rewrite finishes with new drafts. Nothing is saved without you. Each problem is drafted at most once, even after
-you dismiss its draft. A draft that failed is tried again on the next import.
-
-Drafting and rewriting use the **Drafting model** in the settings. If you don't pick one,
-they use a model from your LearnHarness settings: your **Strong** model, or your **Cheap**
-model if no Strong model is set. The settings name the model that will be used. Each drafted
-or rewritten entry is one model request, which can cost money on paid connections.
-
-## Rewrites after a release or a style change
-
-Each entry remembers which version of the writing rules and which writing style it was
-written in. When a release changes the rules, or you change your style, the library offers
-**Suggest N rewrites** for the entries written under the old ones. Each suggestion shows the
-current and suggested text side by side under **To review**. Change the suggestion in place
-if you want, then **Accept** it or **Keep current**. Rewrites change the concept, why and how to avoid; the subject
-and cause stay as they are. The model reads the original session when it is still there, so
-the facts stay right. If you edit an entry's concept, why or how to avoid while its suggestion
-waits, the suggestion is dropped so it can't replace your edit; the next **Suggest N
-rewrites** offers the entry again.
-
-## Export and import
-
-Mistracker's settings (**Settings → Community plugins → Mistracker**) can export every
-saved entry:
-
-- **Export Markdown:** one file grouped by subject, with each entry's concept, cause, date,
-  problem, why and how to avoid. Read it before an exam or give it to an AI to quiz you.
-- **Export JSON:** an exact copy of every saved entry, for backups.
-
-**Import JSON** reads a JSON export back in. New entries are added. An entry you already have is
-replaced only if the export's copy was edited more recently; otherwise it is skipped.
-Problems whose entries came from **Find problems** stay drafted, so restoring a backup
-doesn't draft them again.
+*Screenshots use curated practice sessions in LearnHarness's default dark theme.*
 
 ## Install
 
 Requires LearnHarness **0.6.0** or newer.
 
-1. Download `mistracker-<version>.zip` from the
-   [latest release](https://github.com/hrdkj/mistracker-plugin/releases/latest).
-2. Extract it into your **plugins directory**, the path shown in
-   LearnHarness **Settings → Community plugins**. You should end up with
-   `<plugins-directory>/mistracker/dist/manifest.json`.
-3. In **Settings → Community plugins**, click **Refresh** and enable **Mistracker**.
-4. Start a **Practice** session. Mistracker appears in the sidebar.
+### From Community plugins
 
-To update from 0.3.0 onwards, click **Check for updates** in Mistracker's settings, then
-**Update**, and restart LearnHarness. Nothing is downloaded until you click Update. Older
-versions update by hand: replace `mistracker/dist/` with the new version and restart.
-Either way, your entries live in the sibling `mistracker/data/` folder and are kept.
+1. Open **Settings → Community plugins → Browse** in LearnHarness, select **Mistracker**, and click **Install**.
+2. Enable **Mistracker** and start a **Practice** session—the **Mistracker** view appears in the sidebar.
 
-**Update** checks the download against the release's checksum before installing it. When a
-new version needs a newer LearnHarness than your installed Mistracker asks for, Mistracker
-says which version it needs, because it can't tell which LearnHarness you have and the new
-version might not load on an older one. Check the version under **Settings → General** in
-LearnHarness, update LearnHarness if you need to, then select **I have LearnHarness X or
-newer, update** to install it.
+### Manual ZIP install
 
-> Community plugins run with the same access as LearnHarness itself. Install code you trust.
+1. Download `mistracker-<version>.zip` from the [latest release](https://github.com/hrdkj/mistracker-plugin/releases/latest).
+2. Extract it into the **plugins directory** shown under **Settings → Community plugins** so you have `<plugins-directory>/mistracker/dist/manifest.json`.
+3. Click **Refresh**, enable **Mistracker**, and start a **Practice** session.
+
+### Updating
+
+From **0.3.0** onwards, open **Settings → Community plugins → Mistracker** and click **Check for updates**, then **Update**, and restart LearnHarness. Updates verify the release checksum before replacing `mistracker/dist/` and keep everything in `mistracker/data/` untouched. If a release requires a newer LearnHarness version, Mistracker asks you to confirm (`I have LearnHarness X or newer, update`) before downloading.
+
+> Community plugins run with the same permissions as LearnHarness itself. Only install plugins you trust.
+
+---
 
 ## Build from source
 
-Needs Node 22.2 or newer and a LearnHarness checkout next to this repository at `../learnharness`
-(used only to generate the type-only plugin SDK).
+Requires Node `22.2` or newer and a LearnHarness checkout alongside this repository at `../learnharness` (used solely to generate type-only `.sdk/` definitions).
 
 ```sh
-npm run sdk            # generate .sdk/ type definitions from ../learnharness
+npm run sdk            # generate .sdk/ types from ../learnharness
 npm ci
 npm run lint && npm run typecheck && npm test
 npm run build          # writes dist/
@@ -197,31 +151,19 @@ npm run install-dev    # copies dist/ into ../learnharness/data/plugins/mistrack
 npm run package        # writes release/mistracker-<version>.zip
 ```
 
-CI runs the same typecheck, tests and build on every pull request, generating the SDK from
-LearnHarness at the tag in `.github/actions/setup/action.yml` (kept at `minAppVersion`). Pushing
-a `vX.Y.Z` tag that matches `manifest.json` and `package.json` builds the zip and publishes the
-GitHub release.
-
-`install-dev` respects `LH_DATA_DIR` if you use a different learning-data profile.
-Restart the app after installing changed code; LearnHarness has no plugin hot reload.
-
-When you change how entries are written (`WRITING_RULES` in `src/instructions.ts`), bump
-`WRITING_FORMAT` in `src/contract.ts` in the same release. That is what makes the library
-offer rewrites for entries written under the old rules.
+`install-dev` respects `LH_DATA_DIR`. Restart LearnHarness after installing changes, as plugins are loaded at startup. When modifying `WRITING_RULES` in [`src/instructions.ts`](src/instructions.ts), bump `WRITING_FORMAT` in [`src/contract.ts`](src/contract.ts) so older entries are offered rewrites.
 
 ## Known limits
 
-- **Practice sessions only.** Teaching sessions (probe → plan → teach) don't propose
-  entries.
-- **No images.** Entries keep the problem statement text, not screenshots.
-- Saving or dismissing changes only Mistracker's own data. The agent's original tool
-  result stays in the transcript unchanged.
-- No spaced review yet.
+- **Practice sessions only:** Teaching sessions (`probe → plan → teach`) do not propose mistake cards.
+- **Text-only problems:** Entries store the problem statement text without attached images.
+- **Transcript separation:** Saving or dismissing edits Mistracker's own data; the original tool result remains unchanged in the session transcript.
+- **No spaced repetition:** Flashcard scheduling is not built in yet.
 
 ## Ideas
 
-- Attach images to entries, which needs host-provided plugin file storage.
-- Turn saved mistakes into flashcards with the Flashcards plugin.
+- Image attachments once the host exposes plugin file storage.
+- Flashcard generation directly from saved entries.
 
 ## License
 
