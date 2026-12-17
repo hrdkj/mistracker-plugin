@@ -50,7 +50,8 @@ Each entry has:
 - The problem statement and a link back to the session. Long problems are clipped to
   about six lines in the library, with a **Show more** toggle
 
-Each subject box shows the subject's first letter on its own colour. Click a box to open that subject, and **All subjects** to go back. A search
+Each subject box shows the subject's first letter on its own colour until you choose a
+picture for it (see below). Click a box to open that subject, and **All subjects** to go back. A search
 looks through every subject, wherever you start it. With only one subject, or fewer than
 eight saved mistakes, the library skips the boxes and shows the tables.
 
@@ -59,8 +60,17 @@ boxes back, and your browser remembers which you chose. In the list, click a sub
 header to fold it away, or use **Expand all** and **Collapse all**. Your browser remembers
 which subjects you folded, and a search still shows matches inside them.
 
-To fix or merge subjects (say, "ML" and "Machine Learning"), click the pencil on a
-subject's header and rename it. Renaming it to an existing subject merges the two.
+To change a subject, click the pencil on its header. **Edit subject** lets you:
+
+- rename it. Typing an existing subject's name (say, "Machine Learning" for "ML") merges
+  the two, and the merged subject keeps its own picture unless you choose a new one here
+- choose its picture from the built-in set, or type any emoji (🧠, 🦠, 🎻) in **Or an emoji**
+- choose its colour
+
+**Letter** and the first colour go back to the defaults. A preview at the top shows the
+result as you choose. The choices are saved with your entries, and a rename keeps them.
+
+![Choosing a picture and colour for a subject](docs/edit-subject.png)
 
 ### Editing a mistake
 

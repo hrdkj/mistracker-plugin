@@ -45,9 +45,11 @@ export function activate(ctx: PluginBackendContext): void {
 
 		"list-entries": () => {
 			const state = store.get();
+			const subjects = savedSubjects(state);
 			return {
 				entries: savedEntries(state),
-				subjects: savedSubjects(state),
+				subjects,
+				looks: state.subjectLooks.filter(look => subjects.includes(look.subject)),
 				review: reviewEntries(state),
 				outdated: outdatedEntries(state, currentStyle()).length,
 				job: jobs.current(),

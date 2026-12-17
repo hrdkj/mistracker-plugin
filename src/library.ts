@@ -1,7 +1,7 @@
 /** Library view: saved entries grouped by subject, as one box per subject or every table on one
  * page, with in-place Undo for deletions. */
 import type { PluginFrontendContext } from "learnharness-plugin-api";
-import { type Entry, type EntryFields, FIELD_LIMITS, type OperationOutput } from "./contract.ts";
+import type { Entry, EntryFields, OperationOutput } from "./contract.ts";
 import { causeChip, el } from "./form.ts";
 import { type CommitField, isEditing, isMenuOpen, liveCause, liveSubject, liveText } from "./live-field.ts";
 import { mountJobLine } from "./job-line.ts";
@@ -16,6 +16,7 @@ import {
 } from "./review-fold.ts";
 import { createReviewSection, outdatedText } from "./review.ts";
 import { entryMatches, searchTerms } from "./search.ts";
+import { createMark, createSubjectEditor, paintMark } from "./subject-editor.ts";
 import { subjectLook } from "./subject-icons.ts";
 import { button, call, childScope, errorText, plural, reconcileChildren, subscribeRefresh } from "./ui-common.ts";
 
@@ -56,6 +57,8 @@ interface RenderedGroup {
 	subject: string;
 	element: HTMLDetailsElement;
 	summary: HTMLElement;
+	mark: HTMLElement;
+	lookKey: string;
 	count: HTMLElement;
 	summaryActions: HTMLElement;
 	tbody: HTMLTableSectionElement;
@@ -76,6 +79,8 @@ interface RenderedLibrary {
 
 interface SubjectBox {
 	element: HTMLButtonElement;
+	marks: HTMLElement[];
+	lookKey: string;
 	count: HTMLElement;
 	recent: HTMLElement;
 	scope: AbortController;
@@ -190,55 +195,39 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		},
 	});
 
-	/** Rename a subject; typing an existing subject's name merges the two groups. */
-	const openRenameSubject = (subject: string) => {
+	/** Rename a subject, or choose its picture and colour. Typing an existing subject's name merges the two. */
+	const openEditSubject = (subject: string) => {
 		const handle = ctx.ui.openDialog(
 			{
-				title: `Rename ${subject}`,
+				title: `Edit ${subject}`,
 				content: (body, dialogSignal) => {
-					const box = el(doc, "div", "mt-root mt-dialog");
-					box.append(el(doc, "h2", "mt-dialog-title", "Rename subject"));
+					const box = el(doc, "div", "mt-root mt-dialog mt-subject-dialog");
+					box.append(el(doc, "h2", "mt-dialog-title", "Edit subject"));
 					const others = (data?.subjects ?? []).filter(name => name !== subject);
-					const listId = `mt-rename-${Math.random().toString(36).slice(2)}`;
-					const datalist = el(doc, "datalist");
-					datalist.id = listId;
-					for (const name of others) {
-						const option = el(doc, "option");
-						option.value = name;
-						datalist.append(option);
-					}
-					const input = el(doc, "input", "mt-input");
-					input.value = subject;
-					input.maxLength = FIELD_LIMITS.subject;
-					input.setAttribute("list", listId);
-					const label = el(doc, "label", "mt-field");
-					label.append(el(doc, "span", "mt-field-label", "New name"), input);
-					const hint = el(doc, "p", "mt-muted mt-hint");
-					const updateHint = () => {
-						const target = input.value.trim();
-						hint.textContent =
-							target !== subject && others.includes(target)
-								? `Merges every entry in ${subject} into ${target}.`
-								: others.length
-									? "Pick an existing subject to merge into it."
-									: "";
-					};
-					input.addEventListener("input", updateHint, { signal: dialogSignal });
-					updateHint();
+					const editor = createSubjectEditor(doc, dialogSignal, { subject, look: storedLook(subject) ?? {}, others });
 					const error = el(doc, "p", "mt-error");
 					const actions = el(doc, "div", "mt-actions");
-					box.append(label, datalist, hint, error, actions);
+					box.append(editor.element, error, actions);
 					body.append(box);
+					/** The subject's name on the server; a failed save after a rename retries only the look. */
+					let current = subject;
 					const submit = async () => {
+						error.textContent = "";
 						try {
 							await runAction(async () => {
-								const result = await call(ctx, "rename-subject", { from: subject, to: input.value });
-								if (selectedSubject === subject) selectedSubject = result.subject;
-								const target = input.value.trim();
-								if (closedSubjects.delete(subject)) {
-									if (!data?.subjects.includes(target) || closedSubjects.has(target)) closedSubjects.add(target);
-									writeClosedSubjects(storage, closedSubjects);
+								const { name, look, lookChanged } = editor.read();
+								if (name.trim() !== current) {
+									const result = await call(ctx, "rename-subject", { from: current, to: name });
+									const target = result.subject;
+									if (selectedSubject === current) selectedSubject = target;
+									if (closedSubjects.delete(current)) {
+										if (!data?.subjects.includes(target) || closedSubjects.has(target)) closedSubjects.add(target);
+										writeClosedSubjects(storage, closedSubjects);
+									}
+									current = target;
 								}
+								// An untouched look follows the rename on the server, and a merge keeps the target's.
+								if (lookChanged) await call(ctx, "set-subject-look", { subject: current, look });
 								handle.dispose();
 								reload();
 							});
@@ -246,17 +235,17 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 							error.textContent = errorText(failure);
 						}
 					};
-					input.addEventListener(
+					editor.nameInput.addEventListener(
 						"keydown",
 						event => {
 							if (event.key === "Enter") void submit();
 						},
 						{ signal: dialogSignal },
 					);
-					button(ctx, actions, dialogSignal, { label: "Rename", onClick: submit });
+					button(ctx, actions, dialogSignal, { label: "Save", onClick: submit });
 					button(ctx, actions, dialogSignal, { label: "Cancel", variant: "ghost", onClick: () => handle.dispose() });
-					input.focus();
-					input.select();
+					editor.nameInput.focus();
+					editor.nameInput.select();
 					return () => box.remove();
 				},
 			},
@@ -637,14 +626,16 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		for (const row of pendingObserve) syncRowObservation(row);
 	};
 
-	/** The subject's first letter in a tinted square. */
-	const subjectMark = (subject: string, className: string) => {
-		const look = subjectLook(subject);
-		const mark = el(doc, "span", `mt-subject-mark mt-subject-monogram ${className}`, look.monogram);
-		mark.setAttribute("style", `--mt-subject-hue: ${look.hue}`);
-		mark.setAttribute("aria-hidden", "true");
-		return mark;
+	/** The learner's own look for a subject, if they chose one. */
+	const storedLook = (subject: string) => {
+		const record = data?.looks.find(look => look.subject === subject);
+		if (!record) return undefined;
+		const { subject: _, ...look } = record;
+		return look;
 	};
+	/** Changes whenever the subject's mark would draw differently, so reused marks know to repaint. */
+	const lookKey = (subject: string) => JSON.stringify(storedLook(subject) ?? {});
+	const lookOf = (subject: string) => subjectLook(subject, storedLook(subject));
 
 	const openSubject = (subject: string) => {
 		selectedSubject = subject;
@@ -698,20 +689,22 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 				const scope = childScope(signal);
 				const element = el(doc, "button", "mt-subject-box");
 				element.type = "button";
-				element.setAttribute("style", `--mt-subject-hue: ${subjectLook(subject).hue}`);
 				const meta = el(doc, "span", "mt-subject-box-meta");
 				const boxCount = el(doc, "span");
 				const recent = el(doc, "span", "mt-subject-box-recent");
 				meta.append(boxCount, recent);
-				element.append(
-					subjectMark(subject, "mt-subject-watermark"),
-					subjectMark(subject, "mt-subject-box-icon"),
-					el(doc, "span", "mt-subject-box-name", subject),
-					meta,
-				);
+				const marks = [createMark(doc, "mt-subject-watermark", lookOf(subject)), createMark(doc, "mt-subject-box-icon", lookOf(subject))];
+				element.append(...marks, el(doc, "span", "mt-subject-box-name", subject), meta);
 				element.addEventListener("click", () => openSubject(subject), { signal: scope.signal });
-				box = { element, count: boxCount, recent, scope };
+				box = { element, marks, lookKey: "", count: boxCount, recent, scope };
 				boxesBySubject.set(subject, box);
+			}
+			const key = lookKey(subject);
+			if (box.lookKey !== key) {
+				box.lookKey = key;
+				const look = lookOf(subject);
+				box.element.setAttribute("style", `--mt-subject-hue: ${look.hue}`);
+				for (const mark of box.marks) paintMark(mark, look);
 			}
 			box.count.textContent = plural(saved.length, "mistake", "mistakes");
 			const recentCount = saved.filter(entry => Date.parse(entry.createdAt) >= recentSince).length;
@@ -812,13 +805,16 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 				const summaryActions = el(doc, "span", "mt-group-actions");
 				// A click inside <summary> would also toggle the group.
 				summaryActions.addEventListener("click", event => event.preventDefault(), { signal: scope.signal });
-				summary.append(subjectMark(subject, "mt-group-icon"), el(doc, "span", "mt-group-name", subject), groupCount, summaryActions);
+				const mark = createMark(doc, "mt-group-icon", lookOf(subject));
+				summary.append(mark, el(doc, "span", "mt-group-name", subject), groupCount, summaryActions);
 				const { wrap, tbody } = createTable();
 				element.append(summary, wrap);
 				const created: RenderedGroup = {
 					subject,
 					element,
 					summary,
+					mark,
+					lookKey: lookKey(subject),
 					count: groupCount,
 					summaryActions,
 					tbody,
@@ -857,17 +853,22 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 				group = created;
 				groupsBySubject.set(subject, group);
 			}
+			const key = lookKey(subject);
+			if (group.lookKey !== key) {
+				group.lookKey = key;
+				paintMark(group.mark, lookOf(subject));
+			}
 			const canRename = data.subjects.includes(subject);
 			if (canRename && !group.renameScope) {
 				group.renameScope = childScope(group.scope.signal);
 				button(ctx, group.summaryActions, group.renameScope.signal, {
-					label: "Rename subject",
+					label: "Edit subject",
 					icon: ICON_EDIT,
 					iconOnly: true,
 					size: "icon-sm",
 					variant: "ghost",
-					title: "Rename or merge subject",
-					onClick: () => openRenameSubject(subject),
+					title: "Rename, merge or change the picture",
+					onClick: () => openEditSubject(subject),
 				});
 			} else if (!canRename && group.renameScope) {
 				group.renameScope.abort();

@@ -1,6 +1,16 @@
 /** Operations on saved entries and proposals: status changes, edits, subjects, export and import. */
-import { mergeFields, pickFields, validateSubject, type Entry, type EntryFields, type EntryStatus, type Handlers, type RewriteFields } from "./contract.ts";
-import { renameSubject, savedSubjects, type Store } from "./store.ts";
+import {
+	mergeFields,
+	pickFields,
+	validateSubject,
+	validateSubjectLook,
+	type Entry,
+	type EntryFields,
+	type EntryStatus,
+	type Handlers,
+	type RewriteFields,
+} from "./contract.ts";
+import { renameSubject, savedSubjects, setSubjectLook, type Store } from "./store.ts";
 import { addImported, exportJson, exportMarkdown, parseJsonExport } from "./transfer.ts";
 
 const REWRITE_KEYS = ["concept", "whyHappened", "howToAvoid"] as const satisfies readonly (keyof RewriteFields)[];
@@ -118,6 +128,15 @@ export function entryOperations(store: Store, notify: () => void) {
 			const renamed = store.change(state => renameSubject(state, from, to, new Date().toISOString()));
 			notify();
 			return { renamed, subject: to };
+		},
+
+		"set-subject-look": input => {
+			if (typeof input.subject !== "string" || !savedSubjects(store.get()).includes(input.subject)) throw new Error("That subject no longer exists.");
+			const subject = input.subject;
+			const look = validateSubjectLook(input.look);
+			store.change(state => setSubjectLook(state, subject, look));
+			notify();
+			return { look };
 		},
 
 		"export-markdown": () => ({ filename: `mistracker-${stamp()}.md`, content: exportMarkdown(store.get()) }),

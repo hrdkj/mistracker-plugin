@@ -354,6 +354,59 @@ test("renaming a subject moves its entries, and renaming onto another subject me
 	assert.deepEqual(await call("rename-subject", { from: "Machine Learning", to: "Machine Learning" }), { renamed: 0, subject: "Machine Learning" });
 });
 
+test("a subject's chosen look is saved, validated, follows a rename and gives way on a merge", async () => {
+	const { call, tool } = setup();
+	for (const subject of ["Neuro", "Neuro", "Psychology"]) {
+		const id = (await tool().execute(subject, { ...fields, subject })).details.proposalId;
+		await call("save-proposal", { id });
+	}
+	assert.deepEqual((await call("list-entries")).looks, []);
+
+	assert.deepEqual(await call("set-subject-look", { subject: "Neuro", look: { icon: "brain", color: "pink" } }), { look: { icon: "brain", color: "pink" } });
+	assert.deepEqual(await call("set-subject-look", { subject: "Psychology", look: { emoji: " 🧠 " } }), { look: { emoji: "🧠" } });
+	assert.deepEqual((await call("list-entries")).looks, [
+		{ subject: "Neuro", icon: "brain", color: "pink" },
+		{ subject: "Psychology", emoji: "🧠" },
+	]);
+
+	await assert.rejects(async () => call("set-subject-look", { subject: "Neuro", look: { icon: "unicorn" } }), /Choose one of the pictures shown/);
+	await assert.rejects(async () => call("set-subject-look", { subject: "Neuro", look: { color: "toString" } }), /Choose one of the colours shown/);
+	await assert.rejects(async () => call("set-subject-look", { subject: "Neuro", look: { icon: "brain", emoji: "🧠" } }), /not both/);
+	await assert.rejects(async () => call("set-subject-look", { subject: "Neuro", look: { emoji: "abc" } }), /one or two characters/);
+	await assert.rejects(async () => call("set-subject-look", { subject: "Neuro", look: { shape: "round" } }), /Unknown field: shape/);
+	await assert.rejects(async () => call("set-subject-look", { subject: "Chemistry", look: {} }), /no longer exists/);
+	assert.deepEqual(
+		await call("set-subject-look", { subject: "Neuro", look: { emoji: "👩‍🔬" } }),
+		{ look: { emoji: "👩‍🔬" } },
+		"one emoji may span many code points",
+	);
+
+	// A rename carries the look; merging into a subject with its own look keeps the target's.
+	await call("set-subject-look", { subject: "Neuro", look: { icon: "brain" } });
+	await call("rename-subject", { from: "Neuro", to: "Neuroscience" });
+	assert.deepEqual((await call("list-entries")).looks, [
+		{ subject: "Psychology", emoji: "🧠" },
+		{ subject: "Neuroscience", icon: "brain" },
+	]);
+	await call("rename-subject", { from: "Neuroscience", to: "Psychology" });
+	assert.deepEqual((await call("list-entries")).looks, [{ subject: "Psychology", emoji: "🧠" }]);
+
+	// An empty look goes back to the guess from the name.
+	await call("set-subject-look", { subject: "Psychology", look: {} });
+	assert.deepEqual((await call("list-entries")).looks, []);
+});
+
+test("a data file without subject looks loads with none, and they survive a reload", async () => {
+	const dataDirectory = tempDir();
+	fs.writeFileSync(path.join(dataDirectory, STORE_FILE), JSON.stringify({ version: 2, revision: 3, entries: {} }));
+	const store = openStore(dataDirectory);
+	assert.deepEqual(store.get().subjectLooks, []);
+	store.change(state => {
+		state.subjectLooks.push({ subject: "__proto__", icon: "atom" });
+	});
+	assert.deepEqual(openStore(dataDirectory).get().subjectLooks, [{ subject: "__proto__", icon: "atom" }]);
+});
+
 test("entry operations never read inherited properties as entries", async () => {
 	const { call } = setup();
 	for (const id of ["__proto__", "constructor", "toString"]) {

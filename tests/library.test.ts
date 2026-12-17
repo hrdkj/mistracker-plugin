@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { PluginButtonProps, PluginFrontendContext, PluginMarkdownProps, PluginWidgetOptions } from "learnharness-plugin-api";
-import type { Entry, JobStatus, OperationName } from "../src/contract.ts";
+import type { Entry, JobStatus, OperationName, SubjectLookRecord } from "../src/contract.ts";
+import { ICONS } from "../src/subject-icons.ts";
 import { mountLibrary } from "../src/library.ts";
 import { renderReview } from "../src/review.ts";
 import { CLOSED_SUBJECTS_KEY, LIBRARY_VIEW_KEY, REVIEW_OPEN_KEY } from "../src/review-fold.ts";
@@ -338,6 +339,7 @@ function createHarness(
 		review: [...(options.review ?? [])],
 		outdated: options.outdated ?? 0,
 		job: options.job ?? (null as JobStatus | null),
+		looks: [] as SubjectLookRecord[],
 	};
 
 	const counts = {
@@ -363,12 +365,24 @@ function createHarness(
 				return {
 					entries: [...state.entries],
 					subjects: subjectsOf(),
+					looks: [...state.looks],
 					review: [...state.review],
 					outdated: state.outdated,
 					job: state.job,
 				};
 			}
 			if (name === "get-job") return { job: state.job };
+			if (name === "set-subject-look") {
+				state.looks = [...state.looks.filter(look => look.subject !== input.subject), { subject: input.subject, ...input.look }];
+				emitChanged();
+				return { look: input.look };
+			}
+			if (name === "rename-subject") {
+				for (const entry of state.entries) if (entry.subject === input.from) entry.subject = input.to.trim();
+				state.looks = state.looks.map(look => (look.subject === input.from ? { ...look, subject: input.to.trim() } : look));
+				emitChanged();
+				return { renamed: 1, subject: input.to.trim() };
+			}
 			if (name === "delete-entry") {
 				const idx = state.entries.findIndex(e => e.id === input.id);
 				const entry = {
@@ -667,7 +681,7 @@ test("reuses subject group summary and Rename button, and auto-opens review when
 	const h = createHarness({ entries: [e1], job: jobRunning, reviewOpen: false });
 	await h.flush();
 
-	const renameBtn = h.rootContainer.findAll(el => el.tagName === "button").find(b => b.textContent === "Rename subject")!;
+	const renameBtn = h.rootContainer.findAll(el => el.tagName === "button").find(b => b.textContent === "Edit subject")!;
 	renameBtn.focus();
 	assert.equal(h.doc.activeElement, renameBtn);
 
@@ -1099,5 +1113,96 @@ test("a small library skips the boxes and shows its tables", async () => {
 	const showBoxes = h.rootContainer.findAll(el => el.tagName === "button").find(b => b.textContent === "Show boxes")!;
 	assert.equal(showBoxes.parentNode!.parentNode!.hidden, true);
 	assert.equal(toolbar.hidden, false, "Expand all and Collapse all stay for two subjects");
+	h.cleanup();
+});
+
+test("Edit subject saves a chosen picture, colour or emoji, renames, and repaints the subject's mark", async () => {
+	const calls: { name: string; input: any }[] = [];
+	const entries = [makeEntry({ id: "n1", subject: "Neuro" }), makeEntry({ id: "p1", subject: "Psychology" })];
+	const h = createHarness({
+		entries,
+		onCall: (name, input) => {
+			if (name === "set-subject-look" || name === "rename-subject") calls.push({ name, input });
+			return undefined;
+		},
+	});
+	await h.flush();
+	let dialog: { body: FakeElement; disposed: boolean; controller: AbortController } | undefined;
+	(h.ctx.ui as any).openDialog = (props: { content: (body: FakeElement, signal: AbortSignal) => void }) => {
+		const body = h.doc.createElement("div");
+		h.doc.body.append(body);
+		const opened = { body, disposed: false, controller: new AbortController() };
+		props.content(body, opened.controller.signal);
+		dialog = opened;
+		return {
+			update() {},
+			dispose() {
+				opened.disposed = true;
+				opened.controller.abort();
+				body.remove();
+			},
+		};
+	};
+	const group = (subject: string) =>
+		h.rootContainer.findAll(el => el.classList.contains("mt-group")).find(g => g.find(el => el.classList.contains("mt-group-name"))?.textContent === subject)!;
+	const editButton = (subject: string) =>
+		group(subject)
+			.findAll(el => el.tagName === "button")
+			.find(b => b.textContent === "Edit subject")!;
+	const inDialog = (predicate: (el: FakeElement) => boolean) => dialog!.body.find(predicate)!;
+	const pick = (label: string) => inDialog(el => el.classList.contains("mt-pick") && el.getAttribute("aria-label") === label);
+	const save = async () => {
+		dialog!.body
+			.findAll(el => el.tagName === "button")
+			.find(b => b.textContent === "Save")!
+			.click();
+		await h.flush();
+		await h.flush();
+	};
+
+	// Pick a picture and a colour: only the look is saved.
+	editButton("Neuro").click();
+	assert.equal(pick("First letter of the name").getAttribute("aria-pressed"), "true");
+	pick("Brain").click();
+	assert.equal(pick("Brain").getAttribute("aria-pressed"), "true");
+	pick("Pink").click();
+	await save();
+	assert.deepEqual(calls, [{ name: "set-subject-look", input: { subject: "Neuro", look: { icon: "brain", color: "pink" } } }]);
+	assert.equal(dialog!.disposed, true);
+	const neuroMark = group("Neuro").find(el => el.classList.contains("mt-group-icon"))!;
+	assert.equal((neuroMark as any).innerHTML, ICONS.brain);
+	assert.equal(neuroMark.getAttribute("style"), "--mt-subject-hue: #f472b6");
+
+	// An emoji and a new name: rename first, then the look on the new name.
+	calls.length = 0;
+	editButton("Psychology").click();
+	const emoji = inDialog(el => el.classList.contains("mt-emoji-input"));
+	emoji.value = "🧠";
+	emoji.dispatch("input");
+	assert.equal(pick("First letter of the name").getAttribute("aria-pressed"), "false");
+	const name = inDialog(el => el.tagName === "input" && !el.classList.contains("mt-emoji-input"));
+	name.value = "Psych";
+	name.dispatch("input");
+	assert.equal(inDialog(el => el.classList.contains("mt-subject-preview")).find(el => el.classList.contains("mt-subject-box-name"))!.textContent, "Psych");
+	await save();
+	assert.deepEqual(calls, [
+		{ name: "rename-subject", input: { from: "Psychology", to: "Psych" } },
+		{ name: "set-subject-look", input: { subject: "Psych", look: { emoji: "🧠" } } },
+	]);
+	const psychMark = group("Psych").find(el => el.classList.contains("mt-group-icon"))!;
+	assert.equal(psychMark.textContent, "🧠");
+	assert.equal(psychMark.classList.contains("mt-subject-emoji"), true);
+
+	// A rename alone leaves the look to the server.
+	calls.length = 0;
+	editButton("Neuro").click();
+	assert.equal(pick("Brain").getAttribute("aria-pressed"), "true", "the dialog opens on the saved look");
+	const rename = inDialog(el => el.tagName === "input" && !el.classList.contains("mt-emoji-input"));
+	rename.value = "Neuroscience";
+	rename.dispatch("input");
+	await save();
+	assert.deepEqual(calls, [{ name: "rename-subject", input: { from: "Neuro", to: "Neuroscience" } }]);
+	assert.equal((group("Neuroscience").find(el => el.classList.contains("mt-group-icon")) as any).innerHTML, ICONS.brain);
+
 	h.cleanup();
 });

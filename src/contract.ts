@@ -161,6 +161,118 @@ export function validateFields(value: unknown): EntryFields {
 /** Validate a subject name on its own (for renaming a whole subject). */
 export const validateSubject = (value: unknown): string => validateField("subject", value);
 
+/** Built-in pictures a learner can choose for a subject. Stored by id, so only add to this list;
+ * a copy that doesn't know a stored id falls back to guessing from the name. */
+export const SUBJECT_ICONS = [
+	"atom",
+	"flask",
+	"dna",
+	"microscope",
+	"brain",
+	"magnet",
+	"bolt",
+	"wave",
+	"leaf",
+	"planet",
+	"globe",
+	"mountain",
+	"sigma",
+	"pi",
+	"function",
+	"infinity",
+	"triangle",
+	"ruler",
+	"chart",
+	"trend",
+	"network",
+	"layers",
+	"code",
+	"terminal",
+	"cpu",
+	"database",
+	"book",
+	"languages",
+	"speech",
+	"pen",
+	"landmark",
+	"scale",
+	"music",
+	"palette",
+	"users",
+	"briefcase",
+	"coins",
+	"calculator",
+	"receipt",
+	"building",
+	"heart",
+	"pill",
+	"lightbulb",
+	"target",
+	"compass",
+	"rocket",
+	"wrench",
+	"trophy",
+] as const;
+export type SubjectIcon = (typeof SUBJECT_ICONS)[number];
+
+/** Colours a learner can choose for a subject, by stored id. Only add to this list. */
+export const SUBJECT_COLORS = {
+	blue: "#60a5fa",
+	sky: "#38bdf8",
+	teal: "#2dd4bf",
+	green: "#4ade80",
+	emerald: "#34d399",
+	amber: "#fbbf24",
+	orange: "#fb923c",
+	rose: "#fb7185",
+	pink: "#f472b6",
+	purple: "#c084fc",
+	violet: "#a78bfa",
+	slate: "#94a3b8",
+} as const;
+export type SubjectColor = keyof typeof SUBJECT_COLORS;
+
+/** A learner's own picture and colour for a subject. A part left out is guessed from the name. */
+export interface SubjectLook {
+	icon?: SubjectIcon;
+	/** An emoji or one or two other characters, shown in place of a picture. */
+	emoji?: string;
+	color?: SubjectColor;
+}
+
+export interface SubjectLookRecord extends SubjectLook {
+	subject: string;
+}
+
+const EMOJI_CODE_UNITS = 16;
+const EMOJI_CHARACTERS = 2;
+
+/** Validate a subject's look; returns only the parts that were set. */
+export function validateSubjectLook(value: unknown): SubjectLook {
+	if (!isRecord(value)) throw new Error("Choose a picture and colour for the subject.");
+	for (const key of Object.keys(value)) if (key !== "icon" && key !== "emoji" && key !== "color") throw new Error(`Unknown field: ${key}.`);
+	const look: SubjectLook = {};
+	if (value.icon !== undefined) {
+		if (!(SUBJECT_ICONS as readonly unknown[]).includes(value.icon)) throw new Error("Choose one of the pictures shown.");
+		look.icon = value.icon as SubjectIcon;
+	}
+	if (value.emoji !== undefined) {
+		if (typeof value.emoji !== "string") throw new Error("The emoji must be text.");
+		const emoji = value.emoji.trim();
+		if (emoji) {
+			const characters = [...new Intl.Segmenter().segment(emoji)].length;
+			if (characters > EMOJI_CHARACTERS || emoji.length > EMOJI_CODE_UNITS || /\s/.test(emoji)) throw new Error("Use one emoji, or one or two characters.");
+			look.emoji = emoji;
+		}
+	}
+	if (look.icon && look.emoji) throw new Error("Choose a picture or an emoji, not both.");
+	if (value.color !== undefined) {
+		if (typeof value.color !== "string" || !Object.hasOwn(SUBJECT_COLORS, value.color)) throw new Error("Choose one of the colours shown.");
+		look.color = value.color as SubjectColor;
+	}
+	return look;
+}
+
 /** Validate a partial edit merged onto existing fields. */
 export function mergeFields(current: EntryFields, edits: unknown): EntryFields {
 	if (edits === undefined) return validateFields(current);
@@ -215,10 +327,15 @@ export interface Operations {
 	"save-proposal": { input: { id: string; edits?: Partial<EntryFields> }; output: EntryResult };
 	"dismiss-proposal": { input: { id: string }; output: EntryResult };
 	"restore-entry": { input: { id: string }; output: EntryResult };
-	"list-entries": { input: NoInput; output: { entries: Entry[]; subjects: string[]; review: Entry[]; outdated: number; job: JobStatus | null } };
+	"list-entries": {
+		input: NoInput;
+		output: { entries: Entry[]; subjects: string[]; looks: SubjectLookRecord[]; review: Entry[]; outdated: number; job: JobStatus | null };
+	};
 	"update-entry": { input: { id: string; edits: Partial<EntryFields> }; output: EntryResult };
 	"delete-entry": { input: { id: string }; output: EntryResult };
 	"rename-subject": { input: { from: string; to: string }; output: { renamed: number; subject: string } };
+	/** An empty look returns the subject to the picture and colour guessed from its name. */
+	"set-subject-look": { input: { subject: string; look: SubjectLook }; output: { look: SubjectLook } };
 	"export-markdown": { input: NoInput; output: ExportFile };
 	"export-json": { input: NoInput; output: ExportFile };
 	"import-json": { input: { text: string }; output: { added: number; updated: number; skipped: number } };
