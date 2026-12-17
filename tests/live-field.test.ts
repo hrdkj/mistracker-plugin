@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isFinishKey, sourceOffset } from "../src/live-field.ts";
+import { isFinishKey, isNewlineKey, sourceOffset } from "../src/live-field.ts";
 
 test("a click on rendered text puts the caret after the same text in the source", () => {
 	const source = "I picked $(16, 8)$, the shape after `out[:, -1, :]`.";
@@ -17,7 +17,7 @@ test("text found twice is not trusted; a shorter, unique match is used", () => {
 	assert.equal(sourceOffset(source, "Then check the shape", ""), source.indexOf("Then check the shape") + "Then check the shape".length);
 });
 
-test("Enter finishes a one-line field; a note needs Ctrl or Cmd", () => {
+test("Enter finishes and saves; Ctrl+Enter, Cmd+Enter or Shift+Enter adds a line in a note", () => {
 	const key = (overrides: Partial<Parameters<typeof isFinishKey>[0]>) => ({
 		key: "Enter",
 		ctrlKey: false,
@@ -27,10 +27,16 @@ test("Enter finishes a one-line field; a note needs Ctrl or Cmd", () => {
 		isComposing: false,
 		...overrides,
 	});
-	assert.equal(isFinishKey(key({}), false), true);
-	assert.equal(isFinishKey(key({ shiftKey: true }), false), false);
-	assert.equal(isFinishKey(key({}), true), false, "Enter adds a line in a note");
-	assert.equal(isFinishKey(key({ ctrlKey: true }), true), true);
-	assert.equal(isFinishKey(key({ metaKey: true }), true), true);
-	assert.equal(isFinishKey(key({ ctrlKey: true, isComposing: true }), true), false, "not while an input method composes");
+	assert.equal(isFinishKey(key({})), true);
+	assert.equal(isFinishKey(key({ shiftKey: true })), false);
+	assert.equal(isFinishKey(key({ ctrlKey: true })), false);
+	assert.equal(isFinishKey(key({ metaKey: true })), false);
+	assert.equal(isFinishKey(key({ altKey: true })), false);
+	assert.equal(isFinishKey(key({ isComposing: true })), false, "not while an input method composes");
+
+	assert.equal(isNewlineKey(key({ ctrlKey: true }), true), true);
+	assert.equal(isNewlineKey(key({ metaKey: true }), true), true);
+	assert.equal(isNewlineKey(key({ ctrlKey: true }), false), false, "one-line fields stay single-line");
+	assert.equal(isNewlineKey(key({ shiftKey: true }), true), false, "Shift+Enter uses the textarea's own newline");
+	assert.equal(isNewlineKey(key({ ctrlKey: true, isComposing: true }), true), false);
 });

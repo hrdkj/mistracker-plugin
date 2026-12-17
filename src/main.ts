@@ -6,7 +6,7 @@ import { mountSettings } from "./settings.ts";
 import { jobRefreshers, refreshers } from "./ui-common.ts";
 
 const ICON =
-	'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>';
+	'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 16.5v-4.5"/><path d="M12 16.5v-9"/><path d="M16 16.5v-6.5"/></svg>';
 
 export function activate(ctx: PluginFrontendContext): void {
 	const refreshAll = () => {

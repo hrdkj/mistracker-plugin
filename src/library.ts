@@ -3,7 +3,7 @@
 import type { PluginFrontendContext } from "learnharness-plugin-api";
 import type { Entry, EntryFields, OperationOutput } from "./contract.ts";
 import { causeChip, el } from "./form.ts";
-import { type CommitField, isEditing, isMenuOpen, liveCause, liveSubject, liveText } from "./live-field.ts";
+import { type CommitField, isEditing, isFinishKey, isMenuOpen, liveCause, liveSubject, liveText } from "./live-field.ts";
 import { mountJobLine } from "./job-line.ts";
 import {
 	hasNewReviewItems,
@@ -339,8 +339,8 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		row.replaceChildren(td);
 	};
 
-	/** The one row whose pencil is on. Pressing or focusing anywhere outside it, Escape, or
-	 * another row's pencil turns it off, so it never stays lit on a row you left. */
+	/** The one row whose pencil is on. Pressing or focusing anywhere outside it, Escape, Enter,
+	 * or another row's pencil turns it off, so it never stays lit on a row you left. */
 	let editingRow: HTMLTableRowElement | undefined;
 	const setEditingRow = (row: HTMLTableRowElement | undefined) => {
 		if (editingRow === row) return;
@@ -357,8 +357,16 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 	doc.addEventListener(
 		"keydown",
 		event => {
+			if (!editingRow || isEditing(editingRow) || isMenuOpen()) return;
 			// Escape inside a field only closes the field; a second Escape turns the pencil off.
-			if (event.key === "Escape" && editingRow && !isEditing(editingRow) && !isMenuOpen()) setEditingRow(undefined);
+			if (event.key === "Escape") {
+				setEditingRow(undefined);
+				return;
+			}
+			if (isFinishKey(event) && !(event.target as Element | null)?.closest?.("button, a, input, textarea, [role='button']")) {
+				event.preventDefault();
+				setEditingRow(undefined);
+			}
 		},
 		{ signal },
 	);
@@ -375,11 +383,23 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 				if (result.entry.subject === getEntry().subject) setEntry(result.entry);
 				reload();
 			});
+		const exitRow = () => {
+			if (editingRow === row) setEditingRow(undefined);
+		};
 		const live = (key: "concept" | "whyHappened" | "howToAvoid", className: string) =>
-			liveText(ctx, doc, { key, value: entry[key], className, commit, signal: rowSignal }).element;
+			liveText(ctx, doc, {
+				key,
+				value: entry[key],
+				className,
+				commit,
+				onDone: (_value, finished) => {
+					if (finished) exitRow();
+				},
+				signal: rowSignal,
+			}).element;
 		const concept = cell("Concept", "mt-col-concept");
 		const subject = el(doc, "div", "mt-row-subject");
-		subject.append(liveSubject(ctx, doc, entry.subject, data?.subjects ?? [], commit, rowSignal));
+		subject.append(liveSubject(ctx, doc, entry.subject, data?.subjects ?? [], commit, rowSignal, exitRow));
 		concept.append(subject, live("concept", "mt-concept"), liveCause(ctx, doc, entry.cause, commit, rowSignal));
 		const problem = cell("Problem", "mt-col-problem");
 		if (entry.problemStatement) mountClampedProblem(problem, entry.problemStatement, rowSignal);
