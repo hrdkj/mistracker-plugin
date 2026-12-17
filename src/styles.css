@@ -57,6 +57,8 @@
 .mt-root .mt-menu-chip:not([data-cause-group]):hover, .mt-root .mt-menu-chip[aria-expanded="true"]:not([data-cause-group]) { background: color-mix(in oklab, var(--muted-foreground, #888) 14%, transparent); }
 .mt-root .mt-menu-chip[data-cause-group]:hover, .mt-root .mt-menu-chip[data-cause-group][aria-expanded="true"] { border-color: color-mix(in oklab, var(--mt-cause-hue) 75%, transparent); }
 .mt-root .mt-menu-chip:focus-visible { outline: 2px solid var(--ring, #60a5fa); outline-offset: 1px; }
+.mt-root .mt-menu-chip { position: relative; }
+.mt-root .mt-menu-anchor { position: absolute; top: 0; bottom: 0; left: 100%; width: 0; pointer-events: none; }
 .mt-root .mt-menu-chip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mt-root .mt-menu-chip-icon { display: inline-flex; flex: none; opacity: 0.55; transition: opacity 0.12s, transform 0.12s; }
 .mt-root .mt-menu-chip-icon svg { width: 11px; height: 11px; }

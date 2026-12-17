@@ -304,6 +304,11 @@ export function liveText(ctx: PluginFrontendContext, doc: Document, options: Liv
 let openMenus = 0;
 export const isMenuOpen = () => openMenus > 0;
 
+/** The host draws a plugin menu 14rem wide with its right edge under the anchor and doesn't
+ * keep it on screen, so a chip near the left edge would push the menu past it. */
+const MENU_WIDTH_REM = 14;
+const MENU_EDGE_PX = 8;
+
 const CHEVRON =
 	'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 
@@ -319,8 +324,22 @@ function menuChip(
 	const text = el(doc, "span", "mt-menu-chip-text");
 	const icon = el(doc, "span", "mt-menu-chip-icon");
 	icon.innerHTML = CHEVRON;
-	chip.append(text, icon);
+	// An invisible point inside the chip that the menu hangs from; it moves right only as far
+	// as the menu needs to stay on screen.
+	const anchor = el(doc, "span", "mt-menu-anchor");
+	anchor.setAttribute("aria-hidden", "true");
+	chip.append(text, icon, anchor);
+	const placeAnchor = () => {
+		const rect = chip.getBoundingClientRect();
+		const rem = Number.parseFloat(doc.defaultView?.getComputedStyle(doc.documentElement).fontSize ?? "") || 16;
+		const needed = MENU_WIDTH_REM * rem + MENU_EDGE_PX;
+		anchor.style.left = `${Math.max(rect.width, needed - rect.left)}px`;
+	};
 	let open = false;
+	/** Whether the menu was open when the chip was pressed. The host closes it on that press,
+	 * before the chip's click, which must then not open it again. */
+	let pressedOpen = false;
+	chip.addEventListener("pointerdown", () => (pressedOpen = open), { signal: options.signal });
 	let menu: { dispose(): void } | undefined;
 	let scrollWatch: AbortController | undefined;
 	const closed = () => {
@@ -334,14 +353,18 @@ function menuChip(
 		"click",
 		() => {
 			const wasOpen = open;
+			const closedByPress = pressedOpen && !wasOpen;
+			pressedOpen = false;
+			if (closedByPress) return;
 			if (!wasOpen) {
+				placeAnchor();
 				open = true;
 				openMenus++;
 				chip.setAttribute("aria-expanded", "true");
 			}
 			// Opening again on the same chip closes the menu (and calls onClose).
 			menu = ctx.ui.openMenu(
-				chip,
+				anchor,
 				{
 					label: options.label,
 					items: options.items().map(item => ({
