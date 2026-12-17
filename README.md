@@ -83,7 +83,7 @@ Every entry carries one of seven causes, tinted by the kind of repair it needs:
   <img src="docs/library.png" alt="Inside a subject table showing color-coded causes, code, LaTeX math, and row actions">
 </p>
 
-Click the pencil on any subject heading to open **Edit subject**: rename a subject (or type an existing subject's name to merge two together), pick a built-in icon or custom emoji, and choose a color. Choosing **Letter** and the first swatch returns to defaults.
+Click the pencil on any subject heading to open **Edit subject**: rename a subject (or type an existing subject's name to merge two together), pick a built-in icon or custom emoji, and choose a color. Choosing the first picture (the subject's first letter) and the first swatch returns to defaults.
 
 <p align="center">
   <img src="docs/edit-subject.png" alt="Edit subject dialog for picking an icon, emoji, color, or merging subjects" width="760">

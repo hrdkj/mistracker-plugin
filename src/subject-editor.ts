@@ -88,8 +88,7 @@ export function createSubjectEditor(
 	pick(
 		"default",
 		button => {
-			button.classList.add("mt-pick-default");
-			button.append(defaultMark, el(doc, "span", "mt-pick-default-label", "Letter"));
+			button.append(defaultMark);
 		},
 		"First letter of the name",
 	);
