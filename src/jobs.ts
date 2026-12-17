@@ -6,6 +6,7 @@ import { FIELD_LABELS, JOB_TOPIC, type Entry, type EntryFields, type Handlers, t
 import { findMissedProblems, problemForEntry, problemKey, type MissedProblem, type ProblemContext, type SessionRecord } from "./backfill.ts";
 import { DRAFT_WORKER, REWRITE_WORKER, checkDraft, checkRewrite, draftPrompt, rewritePrompt, type DraftInput, type RewriteInput } from "./drafting.ts";
 import { entryStyle, knownSubjects, outdatedEntries, sessionSubjects, styleKey, type Store } from "./store.ts";
+import { errorText } from "./util.ts";
 
 /** Model tasks run at once during an import or rewrite. */
 const CONCURRENCY = 3;
@@ -17,8 +18,6 @@ const SCAN_BATCH = 10;
 /** Has the entry changed since `before`? Compares the text too, in case two changes share a timestamp. */
 const edited = (current: Entry, before: Entry) =>
 	current.updatedAt !== before.updatedAt || (Object.keys(FIELD_LABELS) as (keyof EntryFields)[]).some(key => current[key] !== before[key]);
-
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** One model task of a job, with how to store its result. */
 interface JobItem {
@@ -32,7 +31,9 @@ interface JobItem {
 }
 
 export function createJobs(ctx: PluginBackendContext, store: Store, notify: () => void) {
-	const notifyJob = () => { if (!ctx.signal.aborted) ctx.events.emit(JOB_TOPIC); };
+	const notifyJob = () => {
+		if (!ctx.signal.aborted) ctx.events.emit(JOB_TOPIC);
+	};
 	const currentStyle = () => styleKey(store.get().settings.customStyle);
 
 	/** The model that writes imports and rewrites: the learner's choice, else the host's
@@ -41,18 +42,27 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 		const catalog = await ctx.inference.catalog();
 		if (ctx.signal.aborted) throw new Error("Mistracker is not active.");
 		const chosen = store.get().settings.model;
-		const pin: { model: { provider: string; id: string }; thinkingLevel?: PluginModelSpec["thinkingLevel"] } | null =
-			chosen ? { model: chosen } : catalog.defaults ?? catalog.slots?.cheap ?? null;
+		const pin: { model: { provider: string; id: string }; thinkingLevel?: PluginModelSpec["thinkingLevel"] } | null = chosen
+			? { model: chosen }
+			: (catalog.defaults ?? catalog.slots?.cheap ?? null);
 		if (!pin) throw new Error("No model is configured. Choose one in Mistracker's settings, or set a default model in LearnHarness.");
 		const entry = catalog.models.find(model => model.provider === pin.model.provider && model.id === pin.model.id);
-		if (!entry) throw new Error(chosen ? "The model chosen in Mistracker's settings is not available. Choose another one." : "The default model is not available. Choose a model in Mistracker's settings.");
+		if (!entry)
+			throw new Error(
+				chosen
+					? "The model chosen in Mistracker's settings is not available. Choose another one."
+					: "The default model is not available. Choose a model in Mistracker's settings.",
+			);
 		const thinkingLevel = pin.thinkingLevel && entry.supportedLevels.includes(pin.thinkingLevel) ? pin.thinkingLevel : undefined;
 		return { spec: { ...pin.model, ...(thinkingLevel ? { thinkingLevel } : {}) }, name: entry.name };
 	};
 
 	const modelChoice = async (): Promise<ModelChoice> => {
-		try { return { model: (await resolveModel()).name, modelError: undefined }; }
-		catch (error) { return { model: null, modelError: messageOf(error) }; }
+		try {
+			return { model: (await resolveModel()).name, modelError: undefined };
+		} catch (error) {
+			return { model: null, modelError: errorText(error) };
+		}
 	};
 
 	/** The one job that may run at a time; kept after it ends to show its summary. */
@@ -63,13 +73,16 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 		const runItem = async (item: JobItem) => {
 			try {
 				const task = ctx.workers.start(item.definition, {
-					requestId: randomUUID(), input: item.input, prompt: item.prompt(), model, purpose: "user",
-					maxTurns: TASK_MAX_TURNS, timeoutMs: TASK_TIMEOUT_MS,
+					requestId: randomUUID(),
+					input: item.input,
+					prompt: item.prompt(),
+					model,
+					purpose: "user",
+					maxTurns: TASK_MAX_TURNS,
+					timeoutMs: TASK_TIMEOUT_MS,
 				});
 				activeTasks.add(task.id);
-				let outcome;
-				try { outcome = await ctx.workers.wait(task.id, ctx.signal); }
-				finally { activeTasks.delete(task.id); }
+				const outcome = await ctx.workers.wait(task.id, ctx.signal).finally(() => activeTasks.delete(task.id));
 				if (ctx.signal.aborted) return;
 				if (outcome.status === "succeeded") {
 					const kind = item.apply(outcome.result);
@@ -82,7 +95,7 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 			} catch (error) {
 				if (ctx.signal.aborted) return;
 				status.failed++;
-				status.error = messageOf(error);
+				status.error = errorText(error);
 			}
 			status.done++;
 			notifyJob();
@@ -103,8 +116,9 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 				}
 			}
 		};
-		try { await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, lane)); }
-		finally {
+		try {
+			await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, lane));
+		} finally {
 			status.running = false;
 			notifyJob();
 		}
@@ -112,7 +126,17 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 
 	const startJob = (kind: JobStatus["kind"], items: JobItem[], model: { spec: PluginModelSpec; name: string }) => {
 		if (job?.running) throw new Error("An import or rewrite is already running.");
-		const status: JobStatus = { kind, model: model.name, total: items.length, done: 0, written: 0, empty: 0, failed: 0, running: items.length > 0, cancelled: false };
+		const status: JobStatus = {
+			kind,
+			model: model.name,
+			total: items.length,
+			done: 0,
+			written: 0,
+			empty: 0,
+			failed: 0,
+			running: items.length > 0,
+			cancelled: false,
+		};
 		job = status;
 		notifyJob();
 		if (items.length) void runJob(status, items, model.spec);
@@ -120,7 +144,11 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 	};
 
 	const readSession = (id: string): SessionRecord | null => {
-		try { return ctx.learning.getSession(id); } catch { return null; }
+		try {
+			return ctx.learning.getSession(id);
+		} catch {
+			return null;
+		}
 	};
 
 	/** Missed problems found in each practice session, kept while the session's updatedAt and
@@ -136,7 +164,10 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 		let busy = 0;
 		let parsed = 0;
 		for (const summary of sessions) {
-			if (summary.busy || summary.compacting) { busy++; continue; }
+			if (summary.busy || summary.compacting) {
+				busy++;
+				continue;
+			}
 			let cached = scanned.get(summary.id);
 			if (!cached || cached.updatedAt !== summary.updatedAt || cached.messageCount !== summary.messageCount) {
 				// Parsing is synchronous; let other work run between batches of sessions.
@@ -217,7 +248,7 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 				const fields = checkRewrite(result);
 				const kind = store.change(state => {
 					const current = Object.hasOwn(state.entries, entry.id) ? state.entries[entry.id] : undefined;
-					if (!current || current.status !== "saved" || current.rewrite || entryStyle(current) === style || edited(current, basis)) return "skipped" as const;
+					if (current?.status !== "saved" || current.rewrite || entryStyle(current) === style || edited(current, basis)) return "skipped" as const;
 					current.rewrite = { ...fields, style, createdAt: new Date().toISOString() };
 					return "written" as const;
 				});
@@ -240,7 +271,13 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 			const { problems } = await scan();
 			const { customStyle } = store.get().settings;
 			const style = currentStyle();
-			return { job: startJob("import", problems.map(problem => draftItem(problem, customStyle, style)), model) };
+			return {
+				job: startJob(
+					"import",
+					problems.map(problem => draftItem(problem, customStyle, style)),
+					model,
+				),
+			};
 		},
 
 		/** Suggest rewrites for saved entries written in an older format or another custom style. */
@@ -262,7 +299,11 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 			if (!job?.running) return { job: job ?? null };
 			job.cancelled = true;
 			for (const id of activeTasks) {
-				try { ctx.workers.cancel(id); } catch { /* already finished */ }
+				try {
+					ctx.workers.cancel(id);
+				} catch {
+					/* already finished */
+				}
 			}
 			notifyJob();
 			return { job };

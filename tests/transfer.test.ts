@@ -73,7 +73,10 @@ test("JSON export holds only saved entries, newest first", () => {
 		entry("pending", { status: "pending" }),
 		entry("deleted", { status: "deleted" }),
 	);
-	assert.deepEqual(exportJson(s).entries.map(e => e.id), ["new", "old"]);
+	assert.deepEqual(
+		exportJson(s).entries.map(e => e.id),
+		["new", "old"],
+	);
 });
 
 test("Markdown export is one file, subjects by entry count, problem only when present", () => {

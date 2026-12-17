@@ -13,22 +13,22 @@ export const WHEN_RULES = [
 /** How an entry is written. Bump WRITING_FORMAT in contract.ts whenever this changes. */
 export const WRITING_RULES = [
 	"### Writing the entry",
-	"Write it like a sharp classmate's margin note, read in a quick scan before an exam: plain words, short, specific to this trap. Do not write \"the learner\", do not restate the problem, do not open with filler.",
+	'Write it like a sharp classmate\'s margin note, read in a quick scan before an exam: plain words, short, specific to this trap. Do not write "the learner", do not restate the problem, do not open with filler.',
 	"An entry covers exactly one gap. If the attempt shows more than one, write about the bigger one: the one more likely to cost marks again.",
 	"Put one idea in each sentence, in the active voice. Use the standard textbook name for the idea, and use that same name every time it appears in the entry. A LaTeX or code span counts as one word.",
 	"- concept: a short name for the idea, a few words. For Better method, name the better method.",
-	"- whyHappened: one or two sentences in first person (\"I…\"), at most 25 words each, that state the exact step I took and the wrong assumption behind it. For Better method, say what I did instead and why I reached for it.",
-	"- howToAvoid: one or two plain sentences, at most 20 words each, no bullets. Name the cue in a problem that should trigger the fix, and write the action to take as a command: \"When <cue>, <do this>.\" Do not repeat the concept's formula. When the fix is a code template worth memorizing, put it after the sentences in one fenced code block; the block does not count toward the word limit.",
+	'- whyHappened: one or two sentences in first person ("I…"), at most 25 words each, that state the exact step I took and the wrong assumption behind it. For Better method, say what I did instead and why I reached for it.',
+	'- howToAvoid: one or two plain sentences, at most 20 words each, no bullets. Name the cue in a problem that should trigger the fix, and write the action to take as a command: "When <cue>, <do this>." Do not repeat the concept\'s formula. When the fix is a code template worth memorizing, put it after the sentences in one fenced code block; the block does not count toward the word limit.',
 	"",
 	"### Formatting",
 	"Every field renders Markdown. Put all math, symbols and variables in LaTeX: `$...$` inline, `$$` on their own lines for display. Use backticks for inline code and fenced code blocks with a language tag for code. In tool arguments, double the backslashes (`\\\\frac`).",
 	"",
 	"### Examples",
-	"- whyHappened: \"I spread the whole $\\delta$ vector across row $k$ of $\\partial L/\\partial W$, because I read the rows of $W$ as hidden units instead of classes.\"",
-	"- howToAvoid: \"When a gradient asks for a row of $W$, label $W$ as [class, hidden] before writing anything. Row $k$ then holds one $\\delta_k$ times the whole $h^\\top$.\"",
+	'- whyHappened: "I spread the whole $\\delta$ vector across row $k$ of $\\partial L/\\partial W$, because I read the rows of $W$ as hidden units instead of classes."',
+	'- howToAvoid: "When a gradient asks for a row of $W$, label $W$ as [class, hidden] before writing anything. Row $k$ then holds one $\\delta_k$ times the whole $h^\\top$."',
 	"",
-	"- whyHappened: \"I wrote `xb.to(device)` without assigning it, assuming it moves the tensor in place like `model.to(device)` does.\"",
-	"- howToAvoid: \"When a loop moves data to a device, write `xb, yb = xb.to(device), yb.to(device)` before `model(xb)`. The loss needs `yb` there too.\"",
+	'- whyHappened: "I wrote `xb.to(device)` without assigning it, assuming it moves the tensor in place like `model.to(device)` does."',
+	'- howToAvoid: "When a loop moves data to a device, write `xb, yb = xb.to(device), yb.to(device)` before `model(xb)`. The loss needs `yb` there too."',
 ].join("\n");
 
 /** The learner's own style, placed after the built-in writing rules; empty when unset. */
@@ -53,7 +53,7 @@ export function practiceInstructions(customStyle = ""): string {
 		"If your `conclude` miss class was `careless`, do not propose an entry.",
 		"Propose one entry per problem, for the bigger gap. Propose a second entry, in its own call, only when the attempt shows two separate gaps and the smaller one is also major: a gap worth an entry on its own. Never propose more than two. The second entry's cause follows its own gap.",
 		"Do not mention the tracker unless the learner asks about it.",
-		"Pick the cause that follows from the miss class you gave in `conclude`; a `cue` miss is Never learned, Forgot or Didn't apply. Reuse an existing subject name when one fits; otherwise choose a broad course-level subject such as \"Statistics\" or \"Machine Learning\", not a narrow topic.",
+		'Pick the cause that follows from the miss class you gave in `conclude`; a `cue` miss is Never learned, Forgot or Didn\'t apply. Reuse an existing subject name when one fits; otherwise choose a broad course-level subject such as "Statistics" or "Machine Learning", not a narrow topic.',
 		"",
 		WRITING_RULES,
 	];

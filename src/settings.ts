@@ -63,14 +63,20 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 				const message = await work();
 				if (!signal.aborted) parts.status.textContent = message;
 			} catch (error) {
-				if (!signal.aborted) { parts.status.textContent = ""; parts.error.textContent = errorText(error); }
+				if (!signal.aborted) {
+					parts.status.textContent = "";
+					parts.error.textContent = errorText(error);
+				}
 			} finally {
 				busy = false;
 			}
 		};
 	};
 
-	const writing = section("Writing style", "How entries are written: tone, length, language, or anything to always include. Applies to new proposals, imports and rewrites. Leave empty for the default rules.");
+	const writing = section(
+		"Writing style",
+		"How entries are written: tone, length, language, or anything to always include. Applies to new proposals, imports and rewrites. Leave empty for the default rules.",
+	);
 	const runWriting = runner(writing);
 	const styleInput = el(doc, "textarea", "mt-input mt-textarea mt-style-input");
 	styleInput.rows = 4;
@@ -92,15 +98,18 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 		undoSlot.hidden = text === null;
 	};
 	styleInput.addEventListener("input", () => showUndo(null), { signal });
-	const saveStyle = () => runWriting(async () => {
-		if (styleInput.disabled) return "";
-		const result = await call(ctx, "save-settings", { customStyle: styleInput.value });
-		savedStyle = styleInput.value = result.settings.customStyle;
-		showUndo(null);
-		const base = result.settings.customStyle ? "Saved. New proposals, imports and rewrites follow your style." : "Saved. Entries use the default rules.";
-		const outdated = result.outdated ? ` ${plural(result.outdated, "saved entry was", "saved entries were")} written in another style; you can rewrite them from the Mistracker library.` : "";
-		return base + outdated;
-	});
+	const saveStyle = () =>
+		runWriting(async () => {
+			if (styleInput.disabled) return "";
+			const result = await call(ctx, "save-settings", { customStyle: styleInput.value });
+			savedStyle = styleInput.value = result.settings.customStyle;
+			showUndo(null);
+			const base = result.settings.customStyle ? "Saved. New proposals, imports and rewrites follow your style." : "Saved. Entries use the default rules.";
+			const outdated = result.outdated
+				? ` ${plural(result.outdated, "saved entry was", "saved entries were")} written in another style; you can rewrite them from the Mistracker library.`
+				: "";
+			return base + outdated;
+		});
 	/** Only clears the box: saving an empty style marks every entry written in your style
 	 * as outdated, so that waits for Save, and Undo brings the text back until then. */
 	const resetStyle = () => {
@@ -133,16 +142,21 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 	const runModel = runner(model);
 	const pickerSlot = el(doc, "div", "mt-model-picker");
 	model.actions.append(pickerSlot);
-	const saveModel = (value: Settings["model"] | null) => runModel(async () => {
-		await call(ctx, "save-settings", { model: value });
-		const view = await call(ctx, "get-settings", {});
-		modelPicker?.update({ value: view.settings.model });
-		return modelText(view, !!view.settings.model);
-	});
+	const saveModel = (value: Settings["model"] | null) =>
+		runModel(async () => {
+			await call(ctx, "save-settings", { model: value });
+			const view = await call(ctx, "get-settings", {});
+			modelPicker?.update({ value: view.settings.model });
+			return modelText(view, !!view.settings.model);
+		});
 	let modelPicker: ReturnType<PluginFrontendContext["ui"]["mountModelPicker"]> | undefined;
 	control(model.actions, { label: "Use default", variant: "ghost", title: "Use the model from your LearnHarness settings", onClick: () => saveModel(null) });
 
-	const importing = section("Import from practice sessions", "Find finished practice problems where you had a real miss but got no mistake entry, such as sessions from before you installed Mistracker, and draft one entry for each. Drafts wait for your review at the top of the Mistracker library; nothing is saved without you.", true);
+	const importing = section(
+		"Import from practice sessions",
+		"Find finished practice problems where you had a real miss but got no mistake entry, such as sessions from before you installed Mistracker, and draft one entry for each. Drafts wait for your review at the top of the Mistracker library; nothing is saved without you.",
+		true,
+	);
 	const runImport = runner(importing);
 	const confirm = el(doc, "div", "mt-actions");
 	confirm.hidden = true;
@@ -158,29 +172,31 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 	control(importing.actions, {
 		label: "Find problems",
 		variant: "outline",
-		onClick: () => runImport(async () => {
-			confirmScope.abort();
-			confirmScope = childScope(signal);
-			confirm.replaceChildren();
-			confirm.hidden = true;
-			const scan = await call(ctx, "scan-sessions", {});
-			const busy = scan.busy ? ` ${plural(scan.busy, "session is", "sessions are")} busy right now and ${scan.busy === 1 ? "was" : "were"} skipped.` : "";
-			if (!scan.problems) return `No new problems to import from ${plural(scan.sessions, "practice session", "practice sessions")}.${busy}`;
-			const found = `Found ${plural(scan.problems, "problem", "problems")} to draft in ${plural(scan.sessions, "practice session", "practice sessions")}.${busy}`;
-			if (!scan.model) throw new Error(`${found} ${scan.modelError ?? "No model is available."}`);
-			confirm.hidden = false;
-			button(ctx, confirm, confirmScope.signal, {
-				size: "xs",
-				label: `Draft ${plural(scan.problems, "entry", "entries")}`,
-				onClick: () => runImport(async () => {
-					await call(ctx, "start-import", {});
-					confirm.hidden = true;
-					await job.load(true);
-					return "";
-				}),
-			});
-			return `${found} Drafting uses ${scan.model}, one request per problem.`;
-		}),
+		onClick: () =>
+			runImport(async () => {
+				confirmScope.abort();
+				confirmScope = childScope(signal);
+				confirm.replaceChildren();
+				confirm.hidden = true;
+				const scan = await call(ctx, "scan-sessions", {});
+				const busy = scan.busy ? ` ${plural(scan.busy, "session is", "sessions are")} busy right now and ${scan.busy === 1 ? "was" : "were"} skipped.` : "";
+				if (!scan.problems) return `No new problems to import from ${plural(scan.sessions, "practice session", "practice sessions")}.${busy}`;
+				const found = `Found ${plural(scan.problems, "problem", "problems")} to draft in ${plural(scan.sessions, "practice session", "practice sessions")}.${busy}`;
+				if (!scan.model) throw new Error(`${found} ${scan.modelError ?? "No model is available."}`);
+				confirm.hidden = false;
+				button(ctx, confirm, confirmScope.signal, {
+					size: "xs",
+					label: `Draft ${plural(scan.problems, "entry", "entries")}`,
+					onClick: () =>
+						runImport(async () => {
+							await call(ctx, "start-import", {});
+							confirm.hidden = true;
+							await job.load(true);
+							return "";
+						}),
+				});
+				return `${found} Drafting uses ${scan.model}, one request per problem.`;
+			}),
 	});
 	control(importing.actions, { label: "Open library", variant: "link", onClick: () => ctx.app.openView("library") });
 
@@ -192,71 +208,116 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 			styleInput.disabled = false;
 			rulesText.textContent = view.defaultRules;
 			modelPicker = ctx.ui.mountModelPicker(pickerSlot, { value: view.settings.model, onChange: value => saveModel(value) }, { signal });
-			try { model.status.textContent = modelText(view, !!view.settings.model); }
-			catch (failure) { model.error.textContent = errorText(failure); }
+			try {
+				model.status.textContent = modelText(view, !!view.settings.model);
+			} catch (failure) {
+				model.error.textContent = errorText(failure);
+			}
 		} catch (failure) {
 			if (!signal.aborted) writing.error.textContent = errorText(failure);
 		}
 	})();
 
-	const data = section("Data", "Export your saved mistakes as Markdown to read or give to an AI, or as JSON to back them up. Importing a JSON export adds the entries you don't have yet and updates ones it has newer edits for.", true);
+	const data = section(
+		"Data",
+		"Export your saved mistakes as Markdown to read or give to an AI, or as JSON to back them up. Importing a JSON export adds the entries you don't have yet and updates ones it has newer edits for.",
+		true,
+	);
 	const runData = runner(data);
-	const exportAs = (operation: "export-markdown" | "export-json", type: string, label: string) => runData(async () => {
-		const file = await call(ctx, operation, {});
-		if (signal.aborted) return "";
-		download(doc, file, type);
-		return `${label} saved as ${file.filename}.`;
-	});
+	const exportAs = (operation: "export-markdown" | "export-json", type: string, label: string) =>
+		runData(async () => {
+			const file = await call(ctx, operation, {});
+			if (signal.aborted) return "";
+			download(doc, file, type);
+			return `${label} saved as ${file.filename}.`;
+		});
 	control(data.actions, { label: "Export Markdown", variant: "outline", onClick: () => exportAs("export-markdown", "text/markdown", "Markdown export") });
 	control(data.actions, { label: "Export JSON", variant: "outline", onClick: () => exportAs("export-json", "application/json", "JSON export") });
 	const picker = el(doc, "input");
 	picker.type = "file";
 	picker.accept = ".json,application/json";
 	picker.hidden = true;
-	picker.addEventListener("change", () => {
-		const file = picker.files?.[0];
-		picker.value = "";
-		if (!file) return;
-		void runData(async () => {
-			const result = await call(ctx, "import-json", { text: await file.text() });
-			const parts = [`Imported ${result.added} new ${result.added === 1 ? "entry" : "entries"}`];
-			if (result.updated) parts.push(`updated ${result.updated} with newer edits`);
-			if (result.skipped) parts.push(`skipped ${result.skipped} you already had`);
-			return `${parts.join("; ")}.`;
-		});
-	}, { signal });
+	picker.addEventListener(
+		"change",
+		() => {
+			const file = picker.files?.[0];
+			picker.value = "";
+			if (!file) return;
+			void runData(async () => {
+				const result = await call(ctx, "import-json", { text: await file.text() });
+				const parts = [`Imported ${result.added} new ${result.added === 1 ? "entry" : "entries"}`];
+				if (result.updated) parts.push(`updated ${result.updated} with newer edits`);
+				if (result.skipped) parts.push(`skipped ${result.skipped} you already had`);
+				return `${parts.join("; ")}.`;
+			});
+		},
+		{ signal },
+	);
 	data.actions.append(picker);
 	control(data.actions, { label: "Import JSON", variant: "outline", onClick: () => picker.click() });
 
-	const updates = section("Updates", `Installed version: ${ctx.manifest.version}. Checking contacts GitHub; nothing is downloaded until you choose to update.`, true);
+	const updates = section(
+		"Updates",
+		`Installed version: ${ctx.manifest.version}. Checking contacts GitHub; nothing is downloaded until you choose to update.`,
+		true,
+	);
 	const runUpdate = runner(updates);
-	const install = el(doc, "div", "mt-actions");
+	const install = el(doc, "div", "mt-update-install");
 	install.hidden = true;
 	updates.status.before(install);
+	let installScope = childScope(signal);
 	const showInstalled = (version: string) => {
 		install.hidden = true;
 		return `Mistracker ${version} is installed. Restart LearnHarness to finish updating.`;
 	};
+	/** Offer the Update button. Mistracker can't ask the host for its version, so an update
+	 * that needs a newer LearnHarness than this copy installs only once you confirm you have it. */
+	const offerInstall = (requiresAppVersion?: string) => {
+		installScope.abort();
+		installScope = childScope(signal);
+		install.replaceChildren();
+		install.hidden = false;
+		if (requiresAppVersion) {
+			const notice = el(doc, "p", "mt-settings-hint mt-update-notice");
+			notice.append(
+				`This update needs LearnHarness ${requiresAppVersion} or newer. Check the version under `,
+				el(doc, "strong", undefined, "Settings → General"),
+				" in LearnHarness before you install.",
+			);
+			install.append(notice);
+		}
+		const actions = el(doc, "div", "mt-actions");
+		install.append(actions);
+		button(ctx, actions, installScope.signal, {
+			size: "xs",
+			label: requiresAppVersion ? `I have LearnHarness ${requiresAppVersion} or newer, update` : "Update",
+			onClick: () =>
+				runUpdate(async () => {
+					updates.status.textContent = "Downloading and installing…";
+					const result = await call(ctx, "install-update", requiresAppVersion ? { acceptAppVersion: requiresAppVersion } : {});
+					if ("installed" in result) return showInstalled(result.installed);
+					offerInstall(result.requiresAppVersion);
+					return "Nothing was installed.";
+				}),
+		});
+	};
 	control(updates.actions, {
 		label: "Check for updates",
 		variant: "outline",
-		onClick: () => runUpdate(async () => {
-			// A failed check leaves nothing to install, so don't keep offering the last one.
-			install.hidden = true;
-			const result = await call(ctx, "check-update", {});
-			if (result.installed) return showInstalled(result.installed);
-			install.hidden = !result.newer;
-			return result.newer ? `Mistracker ${result.latest} is available.` : `You have the latest version (${result.current}).`;
-		}),
-	});
-	control(install, {
-		label: "Update",
-		onClick: () => runUpdate(async () => {
-			updates.status.textContent = "Downloading and installing…";
-			const result = await call(ctx, "install-update", {});
-			return showInstalled(result.installed);
-		}),
+		onClick: () =>
+			runUpdate(async () => {
+				// A failed check leaves nothing to install, so don't keep offering the last one.
+				install.hidden = true;
+				const result = await call(ctx, "check-update", {});
+				if (result.installed) return showInstalled(result.installed);
+				if (!result.newer) return `You have the latest version (${result.current}).`;
+				offerInstall(result.requiresAppVersion);
+				return `Mistracker ${result.latest} is available.`;
+			}),
 	});
 
-	return () => { scope.abort(); root.remove(); };
+	return () => {
+		scope.abort();
+		root.remove();
+	};
 }

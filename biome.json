@@ -1,0 +1,103 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "formatter": {
+    "indentStyle": "tab",
+    "lineWidth": 160
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "double",
+      "arrowParentheses": "asNeeded",
+      "trailingCommas": "all",
+      "semicolons": "always"
+    }
+  },
+  "json": {
+    "formatter": {
+      "indentStyle": "space",
+      "indentWidth": 2
+    }
+  },
+  "css": {
+    "formatter": {
+      "enabled": false
+    }
+  },
+  "markdown": {
+    "formatter": {
+      "enabled": false
+    }
+  },
+  "assist": {
+    "actions": {
+      "source": {
+        "organizeImports": "off"
+      }
+    }
+  },
+  "linter": {
+    "rules": {
+      "preset": "recommended",
+      "style": {
+        "noNonNullAssertion": "off",
+        "noDescendingSpecificity": "off"
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["tests/**"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noExplicitAny": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "src/main.ts",
+        "src/card.ts",
+        "src/library.ts",
+        "src/review.ts",
+        "src/review-fold.ts",
+        "src/settings.ts",
+        "src/job-line.ts",
+        "src/form.ts",
+        "src/ui-common.ts",
+        "src/search.ts",
+        "src/contract.ts",
+        "src/util.ts"
+      ],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noNodejsModules": "error"
+          },
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "Buffer": "Frontend and shared code runs in the browser. Use Uint8Array or TextEncoder.",
+                  "process": "Frontend and shared code runs in the browser, which has no process.",
+                  "global": "Frontend and shared code runs in the browser. Use globalThis.",
+                  "require": "Frontend and shared code runs in the browser. Use import.",
+                  "__dirname": "Frontend and shared code runs in the browser, which has no __dirname.",
+                  "__filename": "Frontend and shared code runs in the browser, which has no __filename.",
+                  "setImmediate": "Frontend and shared code runs in the browser. Use setTimeout or queueMicrotask."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

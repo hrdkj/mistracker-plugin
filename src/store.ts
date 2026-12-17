@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { UNDO_RETENTION_MS, WRITING_FORMAT, type Cause, type Entry, type Settings } from "./contract.ts";
+import { errorText } from "./util.ts";
 
 /** What an import decided for one concluded problem, so it is not drafted (or paid for) twice. */
 export interface ImportRecord {
@@ -70,9 +71,15 @@ function atomicWrite(file: string, content: string): void {
 		fs.closeSync(fd);
 		fd = undefined;
 		fs.renameSync(temporary, file);
-	} finally {
-		if (fd !== undefined) fs.closeSync(fd);
-		try { fs.unlinkSync(temporary); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+	} catch (error) {
+		// Clean up as far as possible, but report why the write failed, not why cleanup did.
+		try {
+			if (fd !== undefined) fs.closeSync(fd);
+		} catch {}
+		try {
+			fs.unlinkSync(temporary);
+		} catch {}
+		throw error;
 	}
 }
 
@@ -83,7 +90,7 @@ export function openStore(directory: string): Store {
 	try {
 		state = JSON.parse(fs.readFileSync(file, "utf8"));
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error(`Could not read Mistracker data: ${(error as Error).message}`);
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error(`Could not read Mistracker data: ${errorText(error)}`);
 		state = { version: 2, revision: 0, entries: {} } as StoreState;
 	}
 	if (!isStateShape(state)) throw new Error(INVALID);

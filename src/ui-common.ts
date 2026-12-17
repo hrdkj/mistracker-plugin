@@ -2,6 +2,8 @@ import type { PluginButtonProps, PluginFrontendContext } from "learnharness-plug
 import type { OperationInput, OperationName, OperationOutput } from "./contract.ts";
 import { el } from "./form.ts";
 
+export { errorText } from "./util.ts";
+
 export function call<K extends OperationName>(ctx: PluginFrontendContext, name: K, input: OperationInput<K>): Promise<OperationOutput<K>> {
 	return ctx.call<OperationOutput<K>>(name, input);
 }
@@ -63,10 +65,6 @@ export function button(ctx: PluginFrontendContext, container: HTMLElement, signa
 		}
 	};
 	const handle = ctx.ui.mountButton(slot, { size: "sm", ...props, onClick }, { signal });
-}
-
-export function errorText(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
 }
 
 export function formatDate(iso: string): string {

@@ -1,7 +1,8 @@
 /** Export saved entries as Markdown or JSON, and import a JSON export. */
 import { problemKey } from "./backfill.ts";
-import { validateFields, type Entry } from "./contract.ts";
+import { validateFields, type Entry, type EntryFields } from "./contract.ts";
 import { savedEntries, savedSubjects, type StoreState } from "./store.ts";
+import { asRecord, errorText } from "./util.ts";
 
 export const EXPORT_FORMAT = "mistracker-export";
 export const EXPORT_VERSION = 1;
@@ -31,7 +32,7 @@ export function exportMarkdown(state: StoreState, now = new Date()): string {
 			lines.push("", "**Why:**", "", entry.whyHappened, "", "**How to avoid:**", "", entry.howToAvoid);
 		}
 	}
-	return lines.join("\n") + "\n";
+	return `${lines.join("\n")}\n`;
 }
 
 export function exportJson(state: StoreState, now = new Date()): JsonExport {
@@ -56,21 +57,29 @@ function isoDate(value: unknown, fallback: string): string {
 /** Parse and validate an export without changing anything; throws on any invalid entry. */
 export function parseJsonExport(raw: string, now = new Date()): Entry[] {
 	let data: unknown;
-	try { data = JSON.parse(raw); } catch { throw new Error(INVALID); }
+	try {
+		data = JSON.parse(raw);
+	} catch {
+		throw new Error(INVALID);
+	}
 	const value = data as Partial<JsonExport> | null;
 	if (!value || value.format !== EXPORT_FORMAT || !Array.isArray(value.entries)) throw new Error(INVALID);
 	if (value.version !== EXPORT_VERSION) throw new Error("This export comes from a newer Mistracker. Update Mistracker, then import it. Nothing was imported.");
 	const stamp = now.toISOString();
 	const seen = new Set<string>();
 	return value.entries.map((item, index) => {
-		const input = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
+		const input = asRecord(item);
 		const id = input.id;
 		if (typeof id !== "string" || !id.trim()) throw new Error(`Entry ${index + 1} has no id. Nothing was imported.`);
 		if (!ENTRY_ID.test(id)) throw new Error(`Entry ${index + 1} has an invalid id. Nothing was imported.`);
 		if (seen.has(id)) throw new Error(`Entry ${index + 1} repeats an id. Nothing was imported.`);
 		seen.add(id);
-		let fields;
-		try { fields = validateFields(input); } catch (error) { throw new Error(`Entry ${index + 1}: ${(error as Error).message} Nothing was imported.`); }
+		let fields: EntryFields;
+		try {
+			fields = validateFields(input);
+		} catch (error) {
+			throw new Error(`Entry ${index + 1}: ${errorText(error)} Nothing was imported.`);
+		}
 		const createdAt = isoDate(input.createdAt, stamp);
 		const updatedAt = isoDate(input.updatedAt, createdAt);
 		return {

@@ -136,22 +136,24 @@ To update from 0.3.0 onwards, click **Check for updates** in Mistracker's settin
 versions update by hand: replace `mistracker/dist/` with the new version and restart.
 Either way, your entries live in the sibling `mistracker/data/` folder and are kept.
 
-**Update** checks the download against the release's checksum before installing it. It won't
-install a version that needs a newer LearnHarness than your installed Mistracker asks for,
-because Mistracker can't tell which LearnHarness you have and the new version might not load.
-In that case, update LearnHarness if you need to, then install the new version by hand.
+**Update** checks the download against the release's checksum before installing it. When a
+new version needs a newer LearnHarness than your installed Mistracker asks for, Mistracker
+says which version it needs, because it can't tell which LearnHarness you have and the new
+version might not load on an older one. Check the version under **Settings → General** in
+LearnHarness, update LearnHarness if you need to, then select **I have LearnHarness X or
+newer, update** to install it.
 
 > Community plugins run with the same access as LearnHarness itself. Install code you trust.
 
 ## Build from source
 
-Needs Node 22+ and a LearnHarness checkout next to this repository at `../learnharness`
+Needs Node 22.2 or newer and a LearnHarness checkout next to this repository at `../learnharness`
 (used only to generate the type-only plugin SDK).
 
 ```sh
 npm run sdk            # generate .sdk/ type definitions from ../learnharness
 npm ci
-npm run typecheck && npm test
+npm run lint && npm run typecheck && npm test
 npm run build          # writes dist/
 npm run install-dev    # copies dist/ into ../learnharness/data/plugins/mistracker
 npm run package        # writes release/mistracker-<version>.zip

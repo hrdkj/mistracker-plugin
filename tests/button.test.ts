@@ -15,7 +15,9 @@ function mountOne(onClick: () => Promise<void>) {
 				update(next: Partial<PluginButtonProps>) {
 					latest = { ...latest, ...next };
 					const snapshot = latest;
-					queueMicrotask(() => { drawn = snapshot; });
+					queueMicrotask(() => {
+						drawn = snapshot;
+					});
 				},
 				dispose() {},
 			};
@@ -24,7 +26,7 @@ function mountOne(onClick: () => Promise<void>) {
 	const container = { ownerDocument: { createElement: () => ({}) }, append() {} } as unknown as HTMLElement;
 	button({ ui } as unknown as PluginFrontendContext, container, new AbortController().signal, { label: "Save", onClick });
 	return {
-		click: () => drawn.disabled ? undefined : latest.onClick(),
+		click: () => (drawn.disabled ? undefined : latest.onClick()),
 		disabled: () => !!drawn.disabled,
 	};
 }
@@ -34,7 +36,12 @@ const rendered = () => new Promise(resolve => setTimeout(resolve));
 test("a button runs its action once per click until the action finishes", async () => {
 	let runs = 0;
 	let finish!: () => void;
-	const save = mountOne(() => { runs++; return new Promise<void>(resolve => { finish = resolve; }); });
+	const save = mountOne(() => {
+		runs++;
+		return new Promise<void>(resolve => {
+			finish = resolve;
+		});
+	});
 
 	const first = save.click();
 	save.click();

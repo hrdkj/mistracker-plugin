@@ -1,4 +1,5 @@
 /** Shared, browser-safe entry shapes and validation for Mistracker. */
+import { isRecord } from "./util.ts";
 
 export const TOOL_NAME = "propose_mistake";
 export const CHANGED_TOPIC = "changed";
@@ -12,10 +13,10 @@ export type Cause = (typeof CAUSES)[number];
 
 /** Meaning of each cause, shown to the agent with the conclude miss class it follows from. */
 export const CAUSE_MEANINGS: Record<Cause, string> = {
-	"Misconception": "the idea itself was wrong in their head (conclude: structural)",
+	Misconception: "the idea itself was wrong in their head (conclude: structural)",
 	"Mix-up": "a similar but wrong idea won over the right one (conclude: discrimination)",
 	"Never learned": "they never learned the fact, formula or method (conclude: cue)",
-	"Forgot": "they learned it but could not recall it (conclude: cue)",
+	Forgot: "they learned it but could not recall it (conclude: cue)",
 	"Didn't apply": "they knew it but did not see that this problem needed it (conclude: cue)",
 	"Wrong steps": "right idea, carried out wrongly (conclude: execution)",
 	"Better method": "they solved it correctly, but with a clearly worse method than the standard one the problem was built around (no miss)",
@@ -33,10 +34,10 @@ export const MISS_CLASS_CAUSES: Record<string, readonly Cause[]> = {
 export type CauseGroup = "idea" | "recall" | "steps" | "method";
 
 export const CAUSE_GROUPS: Record<Cause, CauseGroup> = {
-	"Misconception": "idea",
+	Misconception: "idea",
 	"Mix-up": "idea",
 	"Never learned": "recall",
-	"Forgot": "recall",
+	Forgot: "recall",
 	"Didn't apply": "recall",
 	"Wrong steps": "steps",
 	"Better method": "method",
@@ -150,11 +151,10 @@ export function validateField<K extends keyof EntryFields>(key: K, value: unknow
 
 /** Validate a complete set of fields; returns trimmed values or throws a readable error. */
 export function validateFields(value: unknown): EntryFields {
-	if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Entry fields must be an object.");
-	const input = value as Record<string, unknown>;
+	if (!isRecord(value)) throw new Error("Entry fields must be an object.");
 	const out: Partial<EntryFields> = {};
-	for (const key of TEXT_FIELDS) out[key] = validateField(key, input[key]);
-	out.cause = validateField("cause", input.cause);
+	for (const key of TEXT_FIELDS) out[key] = validateField(key, value[key]);
+	out.cause = validateField("cause", value.cause);
 	return out as EntryFields;
 }
 
@@ -164,10 +164,10 @@ export const validateSubject = (value: unknown): string => validateField("subjec
 /** Validate a partial edit merged onto existing fields. */
 export function mergeFields(current: EntryFields, edits: unknown): EntryFields {
 	if (edits === undefined) return validateFields(current);
-	if (!edits || typeof edits !== "object" || Array.isArray(edits)) throw new Error("Edits must be an object.");
+	if (!isRecord(edits)) throw new Error("Edits must be an object.");
 	const allowed = new Set<string>([...TEXT_FIELDS, "cause"]);
 	for (const key of Object.keys(edits)) if (!allowed.has(key)) throw new Error(`Unknown field: ${key}.`);
-	return validateFields({ ...current, ...(edits as object) });
+	return validateFields({ ...current, ...edits });
 }
 
 export function pickFields(entry: EntryFields): EntryFields {
@@ -193,10 +193,16 @@ export interface JobStatus {
 	error?: string;
 }
 
-export interface ExportFile { filename: string; content: string }
+export interface ExportFile {
+	filename: string;
+	content: string;
+}
 
 /** A model the backend can use, or why it can't use one. */
-export interface ModelChoice { model: string | null; modelError?: string }
+export interface ModelChoice {
+	model: string | null;
+	modelError?: string;
+}
 
 type NoInput = Record<string, never>;
 type EntryResult = { entry: Entry };
@@ -225,9 +231,12 @@ export interface Operations {
 	"cancel-job": { input: NoInput; output: JobResult };
 	"accept-rewrite": { input: { id: string; edits?: Partial<EntryFields> }; output: EntryResult };
 	"dismiss-rewrite": { input: { id: string }; output: EntryResult };
-	/** `installed` once this run installed an update; otherwise `latest` and `newer`. */
-	"check-update": { input: NoInput; output: { current: string; latest?: string; newer?: boolean; installed?: string } };
-	"install-update": { input: NoInput; output: { installed: string } };
+	/** `installed` once this run installed an update; otherwise `latest` and `newer`, plus
+	 * `requiresAppVersion` when the update needs a newer LearnHarness than this copy does. */
+	"check-update": { input: NoInput; output: { current: string; latest?: string; newer?: boolean; requiresAppVersion?: string; installed?: string } };
+	/** `acceptAppVersion` confirms the learner has that LearnHarness. Without the confirmation an
+	 * update that needs it installs nothing and returns `requiresAppVersion` instead. */
+	"install-update": { input: { acceptAppVersion?: string }; output: { installed: string } | { requiresAppVersion: string } };
 }
 
 export type OperationName = keyof Operations;

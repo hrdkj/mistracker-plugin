@@ -81,8 +81,7 @@ export function mountCard(ctx: PluginFrontendContext, container: HTMLElement, to
 			if (message) root.append(el(doc, "p", "mt-error", message));
 			return line;
 		};
-		const undo = (line: HTMLElement) =>
-			button(ctx, line, signal, { label: "Undo", variant: "link", onClick: () => run("restore-entry", { id: entry.id }) });
+		const undo = (line: HTMLElement) => button(ctx, line, signal, { label: "Undo", variant: "link", onClick: () => run("restore-entry", { id: entry.id }) });
 		if (entry.status === "saved") {
 			root.classList.add("mt-card-compact");
 			const line = el(doc, "div", "mt-status-line");
@@ -104,17 +103,39 @@ export function mountCard(ctx: PluginFrontendContext, container: HTMLElement, to
 		root.classList.remove("mt-card-compact");
 		root.append(header("Add this to your mistake tracker?"));
 		const form = editing ? createEntryForm(doc, pickFields(entry), current.subjects) : undefined;
-		root.append(form ? form.element : renderFields(doc, entry, (box, text) => { ctx.ui.mountMarkdown(box, { text }, { signal }); }));
+		root.append(
+			form
+				? form.element
+				: renderFields(doc, entry, (box, text) => {
+						ctx.ui.mountMarkdown(box, { text }, { signal });
+					}),
+		);
 		if (message) root.append(el(doc, "p", "mt-error", message));
 		const actions = el(doc, "div", "mt-actions");
 		root.append(actions);
 		if (form) {
 			button(ctx, actions, signal, { label: "Save", onClick: () => run("save-proposal", { id: entry.id, edits: form.read() }) });
-			button(ctx, actions, signal, { label: "Cancel", variant: "ghost", onClick: () => { editing = false; message = ""; render(); } });
+			button(ctx, actions, signal, {
+				label: "Cancel",
+				variant: "ghost",
+				onClick: () => {
+					editing = false;
+					message = "";
+					render();
+				},
+			});
 			form.focus();
 		} else {
 			button(ctx, actions, signal, { label: "Save", onClick: () => run("save-proposal", { id: entry.id }) });
-			button(ctx, actions, signal, { label: "Edit", variant: "outline", onClick: () => { editing = true; message = ""; render(); } });
+			button(ctx, actions, signal, {
+				label: "Edit",
+				variant: "outline",
+				onClick: () => {
+					editing = true;
+					message = "";
+					render();
+				},
+			});
 			button(ctx, actions, signal, { label: "Dismiss", variant: "ghost", onClick: () => run("dismiss-proposal", { id: entry.id }) });
 		}
 	};
@@ -136,8 +157,13 @@ export function mountCard(ctx: PluginFrontendContext, container: HTMLElement, to
 		}
 	};
 
-	subscribeRefresh(tool.signal, () => { if (!busy) void load(); });
+	subscribeRefresh(tool.signal, () => {
+		if (!busy) void load();
+	});
 	render();
 	void load();
-	return () => { scope.abort(); cleanup(); };
+	return () => {
+		scope.abort();
+		cleanup();
+	};
 }

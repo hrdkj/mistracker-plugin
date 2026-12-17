@@ -57,9 +57,14 @@ class FakeElement {
 	scrollHeight = 20;
 	private _text = "";
 
-	constructor(public ownerDocument: FakeDocument, public tagName: string) {}
+	constructor(
+		public ownerDocument: FakeDocument,
+		public tagName: string,
+	) {}
 
-	get className() { return this._className; }
+	get className() {
+		return this._className;
+	}
 	set className(value: string) {
 		this._className = value;
 		this.classList.sync(value);
@@ -74,18 +79,30 @@ class FakeElement {
 		this._text = value;
 	}
 
-	get parentElement(): FakeElement | null { return this.parentNode; }
-	get children(): FakeElement[] { return [...this.childrenList]; }
-	get childNodes(): FakeElement[] { return [...this.childrenList]; }
-	get firstElementChild(): FakeElement | null { return this.childrenList[0] ?? null; }
+	get parentElement(): FakeElement | null {
+		return this.parentNode;
+	}
+	get children(): FakeElement[] {
+		return [...this.childrenList];
+	}
+	get childNodes(): FakeElement[] {
+		return [...this.childrenList];
+	}
+	get firstElementChild(): FakeElement | null {
+		return this.childrenList[0] ?? null;
+	}
 	get nextElementSibling(): FakeElement | null {
 		if (!this.parentNode) return null;
 		const idx = this.parentNode.childrenList.indexOf(this);
-		return idx >= 0 ? this.parentNode.childrenList[idx + 1] ?? null : null;
+		return idx >= 0 ? (this.parentNode.childrenList[idx + 1] ?? null) : null;
 	}
 
-	setAttribute(name: string, value: string) { this.attributes.set(name, value); }
-	getAttribute(name: string) { return this.attributes.get(name) ?? null; }
+	setAttribute(name: string, value: string) {
+		this.attributes.set(name, value);
+	}
+	getAttribute(name: string) {
+		return this.attributes.get(name) ?? null;
+	}
 
 	contains(target: FakeElement | null): boolean {
 		let cur = target;
@@ -107,7 +124,9 @@ class FakeElement {
 		this.parentNode = null;
 	}
 
-	remove() { this.detach(); }
+	remove() {
+		this.detach();
+	}
 
 	append(...nodes: (FakeElement | string)[]) {
 		for (const node of nodes) {
@@ -148,7 +167,13 @@ class FakeElement {
 			this.listeners.set(type, set);
 		}
 		set.add(fn);
-		options?.signal?.addEventListener("abort", () => { set!.delete(fn); }, { once: true });
+		options?.signal?.addEventListener(
+			"abort",
+			() => {
+				set!.delete(fn);
+			},
+			{ once: true },
+		);
 	}
 
 	dispatch(type: string, event: Record<string, unknown> = {}) {
@@ -156,7 +181,9 @@ class FakeElement {
 		for (const fn of [...(this.listeners.get(type) ?? [])]) fn(ev);
 	}
 
-	click() { this.dispatch("click"); }
+	click() {
+		this.dispatch("click");
+	}
 
 	focus() {
 		if (this.ownerDocument.body.contains(this)) this.ownerDocument.activeElement = this;
@@ -185,7 +212,9 @@ class FakeDocument {
 	defaultView: {
 		localStorage: { getItem(k: string): string | null; setItem(k: string, v: string): void };
 		ResizeObserver: new (cb: () => void) => { observe(el: FakeElement): void; disconnect(): void };
-		IntersectionObserver?: new (cb: (entries: { target: FakeElement; isIntersecting: boolean }[]) => void) => { observe(el: FakeElement): void; unobserve(el: FakeElement): void; disconnect(): void };
+		IntersectionObserver?: new (
+			cb: (entries: { target: FakeElement; isIntersecting: boolean }[]) => void,
+		) => { observe(el: FakeElement): void; unobserve(el: FakeElement): void; disconnect(): void };
 	};
 	storage = new Map<string, string>();
 	observers: { target: FakeElement; cb: () => void; disconnected: boolean }[] = [];
@@ -198,7 +227,9 @@ class FakeDocument {
 		this.defaultView = {
 			localStorage: {
 				getItem: key => doc.storage.get(key) ?? null,
-				setItem: (key, value) => { doc.storage.set(key, value); },
+				setItem: (key, value) => {
+					doc.storage.set(key, value);
+				},
 			},
 			ResizeObserver: class {
 				record: { target: FakeElement; cb: () => void; disconnected: boolean };
@@ -215,24 +246,24 @@ class FakeDocument {
 			},
 			...(options.intersectionObserver !== false
 				? {
-					IntersectionObserver: class {
-						record: { targets: Set<FakeElement>; cb: (entries: { target: FakeElement; isIntersecting: boolean }[]) => void; disconnected: boolean };
-						constructor(cb: (entries: { target: FakeElement; isIntersecting: boolean }[]) => void) {
-							this.record = { targets: new Set(), cb, disconnected: false };
-							doc.intersectionObservers.push(this.record);
-						}
-						observe(target: FakeElement) {
-							this.record.targets.add(target);
-						}
-						unobserve(target: FakeElement) {
-							this.record.targets.delete(target);
-						}
-						disconnect() {
-							this.record.disconnected = true;
-							this.record.targets.clear();
-						}
-					},
-				}
+						IntersectionObserver: class {
+							record: { targets: Set<FakeElement>; cb: (entries: { target: FakeElement; isIntersecting: boolean }[]) => void; disconnected: boolean };
+							constructor(cb: (entries: { target: FakeElement; isIntersecting: boolean }[]) => void) {
+								this.record = { targets: new Set(), cb, disconnected: false };
+								doc.intersectionObservers.push(this.record);
+							}
+							observe(target: FakeElement) {
+								this.record.targets.add(target);
+							}
+							unobserve(target: FakeElement) {
+								this.record.targets.delete(target);
+							}
+							disconnect() {
+								this.record.disconnected = true;
+								this.record.targets.clear();
+							}
+						},
+					}
 				: {}),
 		};
 	}
@@ -271,17 +302,19 @@ function makeEntry(overrides: Partial<Entry> = {}): Entry {
 	};
 }
 
-function createHarness(options: {
-	entries?: Entry[];
-	review?: Entry[];
-	outdated?: number;
-	job?: JobStatus | null;
-	reviewOpen?: boolean;
-	closedSubjects?: string[];
-	intersectionObserver?: boolean;
-	longProblemIds?: string[];
-	onCall?: (name: OperationName, input: any) => any;
-} = {}) {
+function createHarness(
+	options: {
+		entries?: Entry[];
+		review?: Entry[];
+		outdated?: number;
+		job?: JobStatus | null;
+		reviewOpen?: boolean;
+		closedSubjects?: string[];
+		intersectionObserver?: boolean;
+		longProblemIds?: string[];
+		onCall?: (name: OperationName, input: any) => any;
+	} = {},
+) {
 	const doc = new FakeDocument({ intersectionObserver: options.intersectionObserver });
 	if (options.reviewOpen) doc.storage.set(REVIEW_OPEN_KEY, "1");
 	if (options.closedSubjects?.length) doc.storage.set(CLOSED_SUBJECTS_KEY, JSON.stringify(options.closedSubjects));
@@ -293,7 +326,7 @@ function createHarness(options: {
 		entries: [...(options.entries ?? [])],
 		review: [...(options.review ?? [])],
 		outdated: options.outdated ?? 0,
-		job: options.job ?? null as JobStatus | null,
+		job: options.job ?? (null as JobStatus | null),
 	};
 
 	const counts = {
@@ -327,7 +360,11 @@ function createHarness(options: {
 			if (name === "get-job") return { job: state.job };
 			if (name === "delete-entry") {
 				const idx = state.entries.findIndex(e => e.id === input.id);
-				const entry = { ...state.entries[idx]!, status: "deleted" as const, updatedAt: new Date(Date.parse(state.entries[idx]!.updatedAt) + 1000).toISOString() };
+				const entry = {
+					...state.entries[idx]!,
+					status: "deleted" as const,
+					updatedAt: new Date(Date.parse(state.entries[idx]!.updatedAt) + 1000).toISOString(),
+				};
 				state.entries.splice(idx, 1);
 				emitChanged();
 				return { entry };
@@ -382,7 +419,13 @@ function createHarness(options: {
 				const el = slot as unknown as FakeElement;
 				const btn = doc.createElement("button");
 				btn.textContent = props.label;
-				btn.addEventListener("click", () => { void props.onClick(); }, { signal: opts.signal });
+				btn.addEventListener(
+					"click",
+					() => {
+						void props.onClick();
+					},
+					{ signal: opts.signal },
+				);
 				el.append(btn);
 				counts.buttonMounts.push({ label: props.label, slot: el, signal: opts.signal, props });
 				return { update() {}, dispose() {} };
@@ -404,7 +447,19 @@ function createHarness(options: {
 		await new Promise(resolve => setTimeout(resolve, 0));
 	};
 
-	return { doc, rootContainer, state, counts, emitChanged, flush, ctx, cleanup: () => { controller.abort(); cleanup(); } };
+	return {
+		doc,
+		rootContainer,
+		state,
+		counts,
+		emitChanged,
+		flush,
+		ctx,
+		cleanup: () => {
+			controller.abort();
+			cleanup();
+		},
+	};
 }
 
 test("reuses rows across refresh events when id and updatedAt are unchanged, preserving Show more and focus", async () => {
@@ -432,14 +487,16 @@ test("reuses rows across refresh events when id and updatedAt are unchanged, pre
 
 	// Simulate an import streaming 3 drafts one by one.
 	for (let i = 1; i <= 3; i++) {
-		h.state.review.unshift(makeEntry({
-			id: `draft-${i}`,
-			status: "pending",
-			origin: "import",
-			concept: `Draft ${i}`,
-			createdAt: `2026-03-02T10:0${i}:00.000Z`,
-			updatedAt: `2026-03-02T10:0${i}:00.000Z`,
-		}));
+		h.state.review.unshift(
+			makeEntry({
+				id: `draft-${i}`,
+				status: "pending",
+				origin: "import",
+				concept: `Draft ${i}`,
+				createdAt: `2026-03-02T10:0${i}:00.000Z`,
+				updatedAt: `2026-03-02T10:0${i}:00.000Z`,
+			}),
+		);
 		h.emitChanged();
 		await h.flush();
 	}
@@ -529,7 +586,10 @@ test("folded review section renders body items only when opened and preserves to
 	assert.equal(body.children.length, 0);
 	assert.equal(h.counts.markdownMounts.length, 0);
 	// Only the empty-library "Import from practice sessions" button is mounted; zero review buttons.
-	assert.deepEqual(h.counts.buttonMounts.map(b => b.label), ["Import from practice sessions"]);
+	assert.deepEqual(
+		h.counts.buttonMounts.map(b => b.label),
+		["Import from practice sessions"],
+	);
 
 	// Focus toggle and receive another draft while folded.
 	toggle.focus();
@@ -580,7 +640,10 @@ test("folded review section renders body items only when opened and preserves to
 	toggle.click();
 	assert.equal(body.hidden, true);
 	assert.equal(body.children.length, 0);
-	assert.equal(itemSignals.every(s => s.aborted), true);
+	assert.equal(
+		itemSignals.every(s => s.aborted),
+		true,
+	);
 	assert.equal(h.doc.storage.get(REVIEW_OPEN_KEY), "0");
 
 	h.cleanup();
@@ -616,8 +679,14 @@ test("standalone renderReview does not render items until opened", () => {
 	let toggledTo: boolean | undefined;
 	const ctx = {
 		ui: {
-			mountMarkdown(_c: HTMLElement, _p: PluginMarkdownProps) { markdownCalls++; return { update() {}, dispose() {} }; },
-			mountButton(_s: HTMLElement, _p: PluginButtonProps) { buttonCalls++; return { update() {}, dispose() {} }; },
+			mountMarkdown(_c: HTMLElement, _p: PluginMarkdownProps) {
+				markdownCalls++;
+				return { update() {}, dispose() {} };
+			},
+			mountButton(_s: HTMLElement, _p: PluginButtonProps) {
+				buttonCalls++;
+				return { update() {}, dispose() {} };
+			},
 		},
 		app: { openSession() {} },
 	} as unknown as PluginFrontendContext;
@@ -630,7 +699,9 @@ test("standalone renderReview does not render items until opened", () => {
 		viewSignal: controller.signal,
 		reload: () => {},
 		open: false,
-		onToggle: open => { toggledTo = open; },
+		onToggle: open => {
+			toggledTo = open;
+		},
 	}) as unknown as FakeElement;
 
 	const body = section.find(el => el.classList.contains("mt-review-body"))!;
@@ -660,7 +731,9 @@ test("ignores stale list-entries responses that started before a local delete ac
 			if (name === "list-entries") {
 				listCall++;
 				if (listCall === 2) {
-					return new Promise(resolve => { releaseFirstList = resolve; });
+					return new Promise(resolve => {
+						releaseFirstList = resolve;
+					});
 				}
 			}
 			return undefined;
@@ -728,7 +801,10 @@ test("persisted collapsed subjects stay unmounted until opened, and clear rows w
 	calculus!.open = false;
 	calculus!.dispatch("toggle");
 	assert.equal(calculus!.find(el => el.tagName === "tbody")!.children.length, 0);
-	assert.equal(calculusSignals.every(s => s.aborted), true);
+	assert.equal(
+		calculusSignals.every(s => s.aborted),
+		true,
+	);
 	assert.deepEqual(JSON.parse(h.doc.storage.get(CLOSED_SUBJECTS_KEY)!), ["Calculus"]);
 
 	h.cleanup();

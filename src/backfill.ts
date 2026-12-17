@@ -1,7 +1,8 @@
 /** Find concluded practice problems in saved sessions that deserve a mistake entry,
  * and render the part of the transcript a drafter needs to write one. */
 import { MISS_CLASS_CAUSES, TOOL_NAME, type Cause } from "./contract.ts";
-import { NATIVE_PROBLEM_TOOL, findPose, poseStatement, resultsById, type Block, type Message } from "./session.ts";
+import { NATIVE_PROBLEM_TOOL, blocksOf, findPose, poseStatement, resultsById, type Block, type Message } from "./session.ts";
+import { asRecord } from "./util.ts";
 
 export const CONCLUDE_TOOL = "conclude";
 /** Custom messages that carry the learner's own words. */
@@ -9,7 +10,11 @@ const LEARNER_MESSAGES = new Set(["practice-thinking", "plugin-problem-submissio
 const PIECE_LIMIT = 4000;
 const TRANSCRIPT_LIMIT = 24000;
 
-export interface SessionRecord { id: string; title: string; messages: readonly unknown[] }
+export interface SessionRecord {
+	id: string;
+	title: string;
+	messages: readonly unknown[];
+}
 
 /** One concluded problem, with what a drafter needs to write its entry. */
 export interface ProblemContext {
@@ -35,7 +40,11 @@ export interface MissedProblem extends ProblemContext {
 
 export const problemKey = (chatId: string, concludeCallId: string) => `${chatId}:${concludeCallId}`;
 
-interface Conclusion { index: number; callId: string; args: Record<string, unknown> }
+interface Conclusion {
+	index: number;
+	callId: string;
+	args: Record<string, unknown>;
+}
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 
@@ -43,10 +52,6 @@ function isoOf(value: unknown): string | undefined {
 	if (typeof value !== "number" && typeof value !== "string") return undefined;
 	const date = new Date(value);
 	return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
-}
-
-function blocksOf(message: Message | undefined): Block[] {
-	return message?.role === "assistant" && Array.isArray(message.content) ? (message.content as Block[]) : [];
 }
 
 /** Every conclude call with a clean result, in transcript order. */
@@ -57,15 +62,14 @@ function conclusions(list: readonly Message[], results: Map<string, Message>): C
 			if (block?.type !== "toolCall" || block.name !== CONCLUDE_TOOL || typeof block.id !== "string") continue;
 			const result = results.get(block.id);
 			if (!result || result.isError || result.toolName !== CONCLUDE_TOOL) continue;
-			const args = block.arguments && typeof block.arguments === "object" ? (block.arguments as Record<string, unknown>) : {};
+			const args = asRecord(block.arguments);
 			found.push({ index, callId: block.id, args });
 		}
 	});
 	return found;
 }
 
-const posesIn = (message: Message | undefined, results: Map<string, Message>) =>
-	blocksOf(message).some(block => poseStatement(block, results) !== undefined);
+const posesIn = (message: Message | undefined, results: Map<string, Message>) => blocksOf(message).some(block => poseStatement(block, results) !== undefined);
 
 /** Did the practice agent already call propose_mistake for this problem (before the next pose)? */
 function agentProposed(list: readonly Message[], from: number, results: Map<string, Message>): boolean {
@@ -100,31 +104,35 @@ function clip(value: string, limit = PIECE_LIMIT): string {
 function messageText(content: unknown): string {
 	if (typeof content === "string") return content;
 	if (!Array.isArray(content)) return "";
-	return (content as Block[]).filter(block => block?.type === "text" && typeof block.text === "string").map(block => block.text).join("\n");
+	return (content as Block[])
+		.filter(block => block?.type === "text" && typeof block.text === "string")
+		.map(block => block.text)
+		.join("\n");
 }
 
 /** Plain-text transcript pieces a drafter can read; hidden thinking and tool acks are left out. */
 function renderPieces(messages: readonly Message[], results: Map<string, Message>): string[] {
 	const pieces: string[] = [];
 	for (const message of messages) {
-		if (message?.role === "user") {
-			const body = messageText(message.content);
-			if (body.trim()) pieces.push(`Learner: ${clip(body)}`);
-		} else if (message?.role === "custom" && LEARNER_MESSAGES.has(message.customType ?? "")) {
+		if (message?.role === "user" || (message?.role === "custom" && LEARNER_MESSAGES.has(message.customType ?? ""))) {
 			const body = messageText(message.content);
 			if (body.trim()) pieces.push(`Learner: ${clip(body)}`);
 		} else if (message?.role === "assistant") {
 			for (const block of blocksOf(message)) {
 				if (block?.type === "text" && block.text?.trim()) pieces.push(`Tutor: ${clip(block.text)}`);
 				if (block?.type !== "toolCall") continue;
-				const args = (block.arguments && typeof block.arguments === "object" ? block.arguments : {}) as Record<string, unknown>;
+				const args = asRecord(block.arguments);
 				const statement = poseStatement(block, results);
 				if (statement) {
 					const solution = block.name === NATIVE_PROBLEM_TOOL ? text(args.modelSolution) : "";
-					pieces.push(`Tutor posed the problem:\n${clip(statement)}${solution.trim() ? `\n\nReference solution (hidden from the learner until the end):\n${clip(solution)}` : ""}`);
+					pieces.push(
+						`Tutor posed the problem:\n${clip(statement)}${solution.trim() ? `\n\nReference solution (hidden from the learner until the end):\n${clip(solution)}` : ""}`,
+					);
 				} else if (block.name === CONCLUDE_TOOL) {
 					const missClass = typeof args.missClass === "string" ? args.missClass : "none";
-					pieces.push(`Tutor concluded the problem (outcome: ${text(args.outcome) || "unknown"}; miss class: ${missClass}). Verdict: ${clip(text(args.verdict))}`);
+					pieces.push(
+						`Tutor concluded the problem (outcome: ${text(args.outcome) || "unknown"}; miss class: ${missClass}). Verdict: ${clip(text(args.verdict))}`,
+					);
 				}
 			}
 		}
@@ -190,7 +198,10 @@ export function problemForEntry(session: SessionRecord, toolCallId: string): Pro
 	const results = resultsById(list);
 	const at = list.findIndex(message => blocksOf(message).some(block => block?.type === "toolCall" && block.id === toolCallId));
 	if (at < 0) return undefined;
-	const conclusion = conclusions(list, results).filter(item => item.index <= at).at(-1);
-	if (!conclusion || (conclusion.callId !== toolCallId && list.slice(conclusion.index + 1, at + 1).some(message => posesIn(message, results)))) return undefined;
+	const conclusion = conclusions(list, results)
+		.filter(item => item.index <= at)
+		.at(-1);
+	if (!conclusion || (conclusion.callId !== toolCallId && list.slice(conclusion.index + 1, at + 1).some(message => posesIn(message, results))))
+		return undefined;
 	return contextOf(session, list, results, conclusion);
 }
