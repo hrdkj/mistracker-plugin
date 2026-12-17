@@ -3,10 +3,10 @@ import type { PluginFrontendContext } from "learnharness-plugin-api";
 import { FIELD_LIMITS, pickFields, type Entry, type OperationOutput } from "./contract.ts";
 import { causeChip, createEntryForm, el } from "./form.ts";
 import { mountJobLine } from "./job-line.ts";
-import { hasNewReviewItems, readReviewOpen, writeReviewOpen } from "./review-fold.ts";
-import { outdatedText, renderReview } from "./review.ts";
+import { hasNewReviewItems, readClosedSubjects, readReviewOpen, writeClosedSubjects, writeReviewOpen } from "./review-fold.ts";
+import { createReviewSection, outdatedText } from "./review.ts";
 import { entryMatches, searchTerms } from "./search.ts";
-import { button, call, childScope, errorText, plural, subscribeRefresh } from "./ui-common.ts";
+import { button, call, childScope, errorText, plural, reconcileChildren, subscribeRefresh } from "./ui-common.ts";
 
 const svg = (paths: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
 const ICON_OPEN = svg('<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>');
@@ -15,16 +15,42 @@ const ICON_DELETE = svg('<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6
 
 /** Matches the max-height of `.mt-clamp.mt-clamped` in styles.css (about 6 lines). */
 const PROBLEM_CLAMP_PX = 150;
+/** Rows hydrated synchronously per open render/toggle; the rest hydrate lazily near the viewport. */
+const INITIAL_HYDRATE_COUNT = 20;
+const FALLBACK_BATCH_SIZE = 16;
+const VIEWPORT_BUFFER_MARGIN = "600px 0px";
 
 type LibraryData = OperationOutput<"list-entries">;
 
+interface RenderedRow {
+	entry: Entry;
+	element: HTMLTableRowElement;
+	scope: AbortController;
+	hydrated: boolean;
+}
+
+interface RenderedGroup {
+	subject: string;
+	element: HTMLDetailsElement;
+	count: HTMLElement;
+	summaryActions: HTMLElement;
+	tbody: HTMLTableSectionElement;
+	scope: AbortController;
+	renameScope?: AbortController;
+	entries: Entry[];
+	rows: RenderedRow[];
+	lastOpen: boolean;
+}
+
 /** What render() put on screen, so the search filter can show and hide it without re-rendering. */
 interface RenderedLibrary {
-	groups: { subject: string; element: HTMLDetailsElement; count: HTMLElement; rows: { entry: Entry; element: HTMLTableRowElement }[] }[];
+	groups: RenderedGroup[];
 	noMatch: HTMLElement;
 }
 
 export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement, viewSignal: AbortSignal): () => void {
+	const libraryScope = childScope(viewSignal);
+	const signal = libraryScope.signal;
 	const doc = container.ownerDocument;
 	const root = el(doc, "div", "mt-root mt-library");
 	const heading = el(doc, "div", "mt-library-header");
@@ -48,7 +74,7 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 	let reviewBeforeJob: Set<string> | undefined;
 	/** The job ended; the next load is the last one that may auto-open for it. */
 	let jobEnded = false;
-	const jobLine = mountJobLine(ctx, jobArea, viewSignal, {
+	const jobLine = mountJobLine(ctx, jobArea, signal, {
 		kinds: ["import", "rewrite"],
 		showLast: false,
 		onJob: job => {
@@ -60,18 +86,61 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 			render();
 		},
 	});
-	const closedSubjects = new Set<string>();
+	const closedSubjects = readClosedSubjects(storage);
 	let rendered: RenderedLibrary | undefined;
 	let data: LibraryData | undefined;
 	let message = "";
 	/** Error from the last delete or undo; kept across the reload that follows it. */
 	let actionError = "";
-	let scope = childScope(viewSignal);
+	let pendingActions = 0;
+	let missedRefresh = false;
+	let loading = false;
+	let reloadNeeded = false;
+	let requestEpoch = 0;
+
+	const messageEl = el(doc, "p", "mt-error");
+	const actionErrorEl = el(doc, "p", "mt-error");
+	const loadingEl = el(doc, "p", "mt-muted", "Loading…");
+	const noMatch = el(doc, "p", "mt-muted");
+	let emptyState: { text: HTMLElement; actions: HTMLElement; scope: AbortController } | undefined;
+	let noticeState: { outdated: number; element: HTMLElement; scope: AbortController } | undefined;
+	const groupsBySubject = new Map<string, RenderedGroup>();
+	const rowsById = new Map<string, RenderedRow>();
+
+	const reload = () => {
+		missedRefresh = false;
+		void load();
+	};
+
+	const runAction = async <T>(work: () => Promise<T>): Promise<T> => {
+		pendingActions++;
+		requestEpoch++;
+		try {
+			return await work();
+		} finally {
+			pendingActions--;
+			if (!signal.aborted && pendingActions === 0 && missedRefresh) {
+				missedRefresh = false;
+				void load();
+			}
+		}
+	};
+
+	const reviewSection = createReviewSection(ctx, doc, signal, {
+		review: [],
+		subjects: [],
+		dismissed: dismissedDrafts,
+		viewSignal: signal,
+		reload,
+		runAction,
+		open: reviewOpen,
+		onToggle: open => { reviewOpen = open; writeReviewOpen(storage, open); },
+	});
 
 	const openEditor = (entry: Entry) => {
 		const handle = ctx.ui.openDialog({
 			title: `Edit ${entry.concept}`,
-			content: (body, signal) => {
+			content: (body, dialogSignal) => {
 				const box = el(doc, "div", "mt-root mt-dialog");
 				box.append(el(doc, "h2", "mt-dialog-title", "Edit mistake"));
 				const form = createEntryForm(doc, pickFields(entry), data?.subjects ?? []);
@@ -79,28 +148,30 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 				const actions = el(doc, "div", "mt-actions");
 				box.append(form.element, error, actions);
 				body.append(box);
-				button(ctx, actions, signal, {
+				button(ctx, actions, dialogSignal, {
 					label: "Save",
 					onClick: async () => {
 						try {
-							await call(ctx, "update-entry", { id: entry.id, edits: form.read() });
-							handle.dispose();
-							void load();
+							await runAction(async () => {
+								await call(ctx, "update-entry", { id: entry.id, edits: form.read() });
+								handle.dispose();
+								reload();
+							});
 						} catch (failure) { error.textContent = errorText(failure); }
 					},
 				});
-				button(ctx, actions, signal, { label: "Cancel", variant: "ghost", onClick: () => handle.dispose() });
+				button(ctx, actions, dialogSignal, { label: "Cancel", variant: "ghost", onClick: () => handle.dispose() });
 				form.focus();
 				return () => box.remove();
 			},
-		}, { signal: viewSignal });
+		}, { signal });
 	};
 
 	/** Rename a subject; typing an existing subject's name merges the two groups. */
 	const openRenameSubject = (subject: string) => {
 		const handle = ctx.ui.openDialog({
 			title: `Rename ${subject}`,
-			content: (body, signal) => {
+			content: (body, dialogSignal) => {
 				const box = el(doc, "div", "mt-root mt-dialog");
 				box.append(el(doc, "h2", "mt-dialog-title", "Rename subject"));
 				const others = (data?.subjects ?? []).filter(name => name !== subject);
@@ -125,7 +196,7 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 						? `Merges every entry in ${subject} into ${target}.`
 						: others.length ? "Pick an existing subject to merge into it." : "";
 				};
-				input.addEventListener("input", updateHint, { signal });
+				input.addEventListener("input", updateHint, { signal: dialogSignal });
 				updateHint();
 				const error = el(doc, "p", "mt-error");
 				const actions = el(doc, "div", "mt-actions");
@@ -133,46 +204,51 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 				body.append(box);
 				const submit = async () => {
 					try {
-						await call(ctx, "rename-subject", { from: subject, to: input.value });
-						const target = input.value.trim();
-						if (closedSubjects.delete(subject)) closedSubjects.add(target);
-						handle.dispose();
-						void load();
+						await runAction(async () => {
+							await call(ctx, "rename-subject", { from: subject, to: input.value });
+							const target = input.value.trim();
+							if (closedSubjects.delete(subject)) {
+								if (!data?.subjects.includes(target) || closedSubjects.has(target)) closedSubjects.add(target);
+								writeClosedSubjects(storage, closedSubjects);
+							}
+							handle.dispose();
+							reload();
+						});
 					} catch (failure) { error.textContent = errorText(failure); }
 				};
-				input.addEventListener("keydown", event => { if (event.key === "Enter") void submit(); }, { signal });
-				button(ctx, actions, signal, { label: "Rename", onClick: submit });
-				button(ctx, actions, signal, { label: "Cancel", variant: "ghost", onClick: () => handle.dispose() });
+				input.addEventListener("keydown", event => { if (event.key === "Enter") void submit(); }, { signal: dialogSignal });
+				button(ctx, actions, dialogSignal, { label: "Rename", onClick: submit });
+				button(ctx, actions, dialogSignal, { label: "Cancel", variant: "ghost", onClick: () => handle.dispose() });
 				input.focus();
 				input.select();
 				return () => box.remove();
 			},
-		}, { signal: viewSignal });
+		}, { signal });
 	};
 
 	/** Entries deleted while this view is open; shown in place as an Undo row until the view closes. */
 	const recentlyDeleted = new Map<string, Entry>();
 
-	const deleteEntry = async (entry: Entry) => {
+	const deleteEntry = (entry: Entry) => runAction(async () => {
 		try {
 			const result = await call(ctx, "delete-entry", { id: entry.id });
 			recentlyDeleted.set(entry.id, result.entry);
 			actionError = "";
 		} catch (failure) { actionError = errorText(failure); }
-		void load();
-	};
+		reload();
+	});
 
-	const restoreEntry = async (entry: Entry) => {
+	const restoreEntry = (entry: Entry) => runAction(async () => {
 		try {
 			await call(ctx, "restore-entry", { id: entry.id });
 			recentlyDeleted.delete(entry.id);
 			actionError = "";
 		} catch (failure) { actionError = errorText(failure); }
-		void load();
-	};
+		reload();
+	});
 
 	/** Long problems are clipped to ~6 lines with a fade and a Show more / Show less toggle. */
-	const mountClampedProblem = (parent: HTMLElement, text: string, signal: AbortSignal) => {
+	const mountClampedProblem = (parent: HTMLElement, text: string, rowSignal: AbortSignal) => {
 		const clamp = el(doc, "div", "mt-clamp");
 		const markdown = el(doc, "div", "mt-problem");
 		clamp.append(markdown);
@@ -192,15 +268,15 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 			toggle.textContent = expanded ? "Show less" : "Show more";
 			toggle.setAttribute("aria-expanded", String(expanded));
 			update();
-		}, { signal });
+		}, { signal: rowSignal });
 		// Markdown, math and diagrams render asynchronously, so re-measure on every size change.
 		const view = doc.defaultView;
 		if (view?.ResizeObserver) {
 			const observer = new view.ResizeObserver(update);
 			observer.observe(markdown);
-			signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+			rowSignal.addEventListener("abort", () => observer.disconnect(), { once: true });
 		}
-		ctx.ui.mountMarkdown(markdown, { text }, { signal });
+		ctx.ui.mountMarkdown(markdown, { text }, { signal: rowSignal });
 		update();
 	};
 
@@ -212,35 +288,35 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		return td;
 	};
 
-	const renderDeletedRow = (entry: Entry, signal: AbortSignal) => {
-		const row = el(doc, "tr", "mt-row mt-row-deleted");
+	const populateDeletedRow = (row: HTMLTableRowElement, getEntry: () => Entry, rowSignal: AbortSignal) => {
+		const entry = getEntry();
+		row.className = "mt-row mt-row-deleted";
 		const td = cell("", "mt-col-deleted");
 		td.colSpan = COLUMNS.length;
 		const line = el(doc, "div", "mt-status-line");
 		const concept = el(doc, "span", "mt-muted mt-inline-md");
 		line.append(el(doc, "span", "mt-status", "Deleted"), el(doc, "span", "mt-muted", " · "), concept);
-		ctx.ui.mountMarkdown(concept, { text: entry.concept }, { signal });
-		button(ctx, line, signal, { label: "Undo", variant: "link", onClick: () => restoreEntry(entry) });
+		ctx.ui.mountMarkdown(concept, { text: entry.concept }, { signal: rowSignal });
+		button(ctx, line, rowSignal, { label: "Undo", variant: "link", onClick: () => restoreEntry(getEntry()) });
 		td.append(line);
-		row.append(td);
-		return row;
+		row.replaceChildren(td);
 	};
 
-	const renderRow = (entry: Entry, signal: AbortSignal) => {
-		if (entry.status === "deleted") return renderDeletedRow(entry, signal);
-		const row = el(doc, "tr", "mt-row");
+	const populateSavedRow = (row: HTMLTableRowElement, getEntry: () => Entry, rowSignal: AbortSignal) => {
+		const entry = getEntry();
+		row.className = "mt-row";
 		const concept = cell("Concept", "mt-col-concept");
 		const conceptText = el(doc, "div", "mt-concept");
 		concept.append(conceptText, causeChip(doc, entry.cause));
-		ctx.ui.mountMarkdown(conceptText, { text: entry.concept }, { signal });
+		ctx.ui.mountMarkdown(conceptText, { text: entry.concept }, { signal: rowSignal });
 		const problem = cell("Problem", "mt-col-problem");
-		if (entry.problemStatement) mountClampedProblem(problem, entry.problemStatement, signal);
+		if (entry.problemStatement) mountClampedProblem(problem, entry.problemStatement, rowSignal);
 		else problem.append(el(doc, "span", "mt-muted", "—"));
 		const markdownCell = (label: string, className: string, text: string) => {
 			const td = cell(label, className);
 			const box = el(doc, "div", "mt-text");
 			td.append(box);
-			ctx.ui.mountMarkdown(box, { text }, { signal });
+			ctx.ui.mountMarkdown(box, { text }, { signal: rowSignal });
 			return td;
 		};
 		const why = markdownCell("Why it happened", "mt-col-why", entry.whyHappened);
@@ -248,14 +324,118 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		const actions = cell("", "mt-col-actions");
 		const icons = el(doc, "div", "mt-icon-actions");
 		actions.append(icons);
-		if (entry.chatId) button(ctx, icons, signal, { label: "Open session", icon: ICON_OPEN, iconOnly: true, size: "icon-sm", variant: "ghost", title: entry.sessionTitle ? `Open “${entry.sessionTitle}”` : "Open session", onClick: () => ctx.app.openSession(entry.chatId) });
-		button(ctx, icons, signal, { label: "Edit", icon: ICON_EDIT, iconOnly: true, size: "icon-sm", variant: "ghost", title: "Edit", onClick: () => openEditor(entry) });
-		button(ctx, icons, signal, { label: "Delete", icon: ICON_DELETE, iconOnly: true, size: "icon-sm", variant: "ghost", title: "Delete", onClick: () => deleteEntry(entry) });
-		row.append(concept, problem, why, avoid, actions);
-		return row;
+		if (entry.chatId) button(ctx, icons, rowSignal, { label: "Open session", icon: ICON_OPEN, iconOnly: true, size: "icon-sm", variant: "ghost", title: entry.sessionTitle ? `Open “${entry.sessionTitle}”` : "Open session", onClick: () => ctx.app.openSession(getEntry().chatId) });
+		button(ctx, icons, rowSignal, { label: "Edit", icon: ICON_EDIT, iconOnly: true, size: "icon-sm", variant: "ghost", title: "Edit", onClick: () => openEditor(getEntry()) });
+		button(ctx, icons, rowSignal, { label: "Delete", icon: ICON_DELETE, iconOnly: true, size: "icon-sm", variant: "ghost", title: "Delete", onClick: () => deleteEntry(getEntry()) });
+		row.replaceChildren(concept, problem, why, avoid, actions);
 	};
 
-	const renderTable = (rows: HTMLTableRowElement[]) => {
+	const populatePlaceholderRow = (row: HTMLTableRowElement, entry: Entry) => {
+		row.className = "mt-row mt-row-placeholder";
+		const concept = cell("Concept", "mt-col-concept");
+		concept.append(el(doc, "div", "mt-concept", entry.concept), causeChip(doc, entry.cause));
+		row.replaceChildren(
+			concept,
+			cell("Problem", "mt-col-problem"),
+			cell("Why it happened", "mt-col-why"),
+			cell("How to avoid", "mt-col-avoid"),
+			cell("", "mt-col-actions"),
+		);
+	};
+
+	const observedElements = new Map<Element, RenderedRow>();
+	const pendingFallback = new Set<RenderedRow>();
+	let rowObserver: IntersectionObserver | undefined;
+	let fallbackScheduled = false;
+
+	const findScrollRoot = (node: HTMLElement): Element | null => {
+		const view = doc.defaultView;
+		if (typeof view?.getComputedStyle !== "function") return null;
+		let cur = node.parentElement;
+		while (cur && cur !== doc.body && cur !== doc.documentElement) {
+			const overflowY = view.getComputedStyle(cur).overflowY;
+			if ((overflowY === "auto" || overflowY === "scroll") && cur.scrollHeight > cur.clientHeight) return cur;
+			cur = cur.parentElement;
+		}
+		return null;
+	};
+
+	const unobserveRow = (row: RenderedRow) => {
+		if (observedElements.delete(row.element)) rowObserver?.unobserve(row.element);
+		pendingFallback.delete(row);
+	};
+
+	const hydrateRow = (row: RenderedRow) => {
+		if (row.hydrated || row.scope.signal.aborted) return;
+		row.hydrated = true;
+		unobserveRow(row);
+		if (row.entry.status === "deleted") populateDeletedRow(row.element, () => row.entry, row.scope.signal);
+		else populateSavedRow(row.element, () => row.entry, row.scope.signal);
+	};
+
+	const disposeRow = (row: RenderedRow) => {
+		unobserveRow(row);
+		row.scope.abort();
+		row.element.remove();
+	};
+
+	const ensureRowObserver = (): IntersectionObserver | undefined => {
+		if (rowObserver) return rowObserver;
+		const view = doc.defaultView;
+		if (typeof view?.IntersectionObserver !== "function") return undefined;
+		rowObserver = new view.IntersectionObserver(entries => {
+			for (const entry of entries) {
+				if (!entry.isIntersecting) continue;
+				const row = observedElements.get(entry.target);
+				if (row && !row.element.hidden) hydrateRow(row);
+			}
+		}, { root: findScrollRoot(root), rootMargin: VIEWPORT_BUFFER_MARGIN });
+		signal.addEventListener("abort", () => {
+			rowObserver?.disconnect();
+			rowObserver = undefined;
+			observedElements.clear();
+		}, { once: true });
+		return rowObserver;
+	};
+
+	const scheduleFallback = () => {
+		if (fallbackScheduled || !pendingFallback.size || signal.aborted) return;
+		fallbackScheduled = true;
+		const run = () => {
+			fallbackScheduled = false;
+			if (signal.aborted) return;
+			let count = 0;
+			for (const row of [...pendingFallback]) {
+				pendingFallback.delete(row);
+				if (row.hydrated || row.scope.signal.aborted || row.element.hidden || !row.element.parentNode) continue;
+				hydrateRow(row);
+				if (++count >= FALLBACK_BATCH_SIZE) break;
+			}
+			if (pendingFallback.size) scheduleFallback();
+		};
+		const view = doc.defaultView;
+		if (typeof view?.requestAnimationFrame === "function") view.requestAnimationFrame(run);
+		else setTimeout(run, 0);
+	};
+
+	const syncRowObservation = (row: RenderedRow) => {
+		if (row.hydrated || row.element.hidden) {
+			unobserveRow(row);
+			return;
+		}
+		const observer = ensureRowObserver();
+		if (observer) {
+			if (!observedElements.has(row.element)) {
+				observedElements.set(row.element, row);
+				observer.observe(row.element);
+			}
+			return;
+		}
+		pendingFallback.add(row);
+		scheduleFallback();
+	};
+
+	const createTable = () => {
 		const wrap = el(doc, "div", "mt-table-wrap");
 		const table = el(doc, "table", "mt-table");
 		const head = el(doc, "thead");
@@ -266,61 +446,202 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 			headRow.append(th);
 		}
 		head.append(headRow);
-		const body = el(doc, "tbody");
-		body.append(...rows);
-		table.append(head, body);
+		const tbody = el(doc, "tbody");
+		table.append(head, tbody);
 		wrap.append(table);
-		return wrap;
+		return { wrap, tbody };
 	};
 
-	const renderContent = (signal: AbortSignal): RenderedLibrary | undefined => {
-		for (const text of [message, actionError]) if (text) content.append(el(doc, "p", "mt-error", text));
+	const clearGroupBody = (group: RenderedGroup) => {
+		for (const row of group.rows) {
+			disposeRow(row);
+			if (rowsById.get(row.entry.id) === row) rowsById.delete(row.entry.id);
+		}
+		group.rows = [];
+		group.tbody.replaceChildren();
+	};
+
+	interface SyncBodyOptions {
+		searching: boolean;
+		matchingIds: ReadonlySet<string> | undefined;
+		syncBudget: { remaining: number };
+		onlyMatching: boolean;
+	}
+
+	const syncGroupBody = (group: RenderedGroup, opts: SyncBodyOptions, usedRowIds?: Set<string>) => {
+		const entries = opts.onlyMatching && opts.matchingIds
+			? group.entries.filter(entry => opts.matchingIds!.has(entry.id))
+			: group.entries;
+		const rows: RenderedRow[] = [];
+		const pendingObserve: RenderedRow[] = [];
+		for (const entry of entries) {
+			const match = !opts.searching || !opts.matchingIds || opts.matchingIds.has(entry.id);
+			const withinInitialWindow = match && entry.status !== "deleted" && opts.syncBudget.remaining > 0;
+			if (withinInitialWindow) opts.syncBudget.remaining--;
+			const existing = rowsById.get(entry.id);
+			if (
+				existing &&
+				existing.entry.updatedAt === entry.updatedAt &&
+				existing.entry.status === entry.status &&
+				existing.entry.subject === entry.subject
+			) {
+				existing.entry = entry;
+				existing.element.hidden = !match;
+				if (!existing.hydrated && match && (entry.status === "deleted" || withinInitialWindow)) {
+					hydrateRow(existing);
+				}
+				rows.push(existing);
+				pendingObserve.push(existing);
+				usedRowIds?.add(entry.id);
+				continue;
+			}
+			const wasHydrated = existing?.hydrated === true;
+			if (existing) disposeRow(existing);
+			const rowScope = childScope(group.scope.signal);
+			const element = el(doc, "tr", "mt-row");
+			const row: RenderedRow = { entry, element, scope: rowScope, hydrated: false };
+			element.hidden = !match;
+			const shouldHydrate = wasHydrated || entry.status === "deleted" || withinInitialWindow;
+			if (shouldHydrate) hydrateRow(row);
+			else populatePlaceholderRow(element, entry);
+			rowsById.set(entry.id, row);
+			rows.push(row);
+			pendingObserve.push(row);
+			usedRowIds?.add(entry.id);
+		}
+		group.rows = rows;
+		reconcileChildren(group.tbody, rows.map(row => row.element));
+		// Observe after tbody is in the DOM so scrollRoot/viewport geometry includes placeholders.
+		for (const row of pendingObserve) syncRowObservation(row);
+	};
+
+	const clearGroups = () => {
+		for (const group of groupsBySubject.values()) {
+			clearGroupBody(group);
+			group.renameScope?.abort();
+			group.scope.abort();
+			group.element.remove();
+		}
+		groupsBySubject.clear();
+		for (const row of rowsById.values()) disposeRow(row);
+		rowsById.clear();
+		pendingFallback.clear();
+	};
+
+	const clearEmpty = () => {
+		if (!emptyState) return;
+		emptyState.scope.abort();
+		emptyState.text.remove();
+		emptyState.actions.remove();
+		emptyState = undefined;
+	};
+
+	const renderContent = (): RenderedLibrary | undefined => {
+		const desired: Element[] = [];
+		if (message) { messageEl.textContent = message; desired.push(messageEl); }
+		if (actionError) { actionErrorEl.textContent = actionError; desired.push(actionErrorEl); }
 		if (!data) {
-			content.append(el(doc, "p", "mt-muted", "Loading…"));
+			clearGroups();
+			clearEmpty();
+			desired.push(loadingEl);
+			reconcileChildren(content, desired);
 			return undefined;
 		}
 		const shown = [...data.entries, ...recentlyDeleted.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 		if (!shown.length) {
-			content.append(el(doc, "p", "mt-muted mt-empty", "No mistakes saved yet. When the practice agent spots a meaningful gap in your thinking, it will propose an entry at the end of the problem for you to save. You can also draft entries from your past practice sessions."));
-			const actions = el(doc, "div", "mt-actions");
-			content.append(actions);
-			button(ctx, actions, signal, { label: "Import from practice sessions", variant: "outline", onClick: () => ctx.app.openSettings() });
+			clearGroups();
+			if (!emptyState) {
+				const scope = childScope(signal);
+				const text = el(doc, "p", "mt-muted mt-empty", "No mistakes saved yet. When the practice agent spots a meaningful gap in your thinking, it will propose an entry at the end of the problem for you to save. You can also draft entries from your past practice sessions.");
+				const actions = el(doc, "div", "mt-actions");
+				button(ctx, actions, scope.signal, { label: "Import from practice sessions", variant: "outline", onClick: () => ctx.app.openSettings() });
+				emptyState = { text, actions, scope };
+			}
+			desired.push(emptyState.text, emptyState.actions);
+			reconcileChildren(content, desired);
 			return undefined;
 		}
+		clearEmpty();
 		const bySubject = new Map<string, Entry[]>();
 		for (const entry of shown) {
 			const list = bySubject.get(entry.subject) ?? [];
 			list.push(entry);
 			bySubject.set(entry.subject, list);
 		}
+		const usedSubjects = new Set<string>();
 		const groups: RenderedLibrary["groups"] = [];
 		for (const subject of [...bySubject.keys()].sort((a, b) => a.localeCompare(b))) {
-			const group = el(doc, "details", "mt-group");
-			group.addEventListener("toggle", () => {
-				// While searching, groups are forced open; that must not overwrite the user's own choice.
-				if (searchTerms(search.value).length) return;
-				if (group.open) closedSubjects.delete(subject);
-				else closedSubjects.add(subject);
-			});
-			const summary = el(doc, "summary", "mt-group-summary");
-			const groupCount = el(doc, "span", "mt-group-count");
-			summary.append(el(doc, "span", "mt-group-name", subject), groupCount);
-			const summaryActions = el(doc, "span", "mt-group-actions");
-			// A click inside <summary> would also toggle the group.
-			summaryActions.addEventListener("click", event => event.preventDefault(), { signal });
-			summary.append(summaryActions);
-			if (data.subjects.includes(subject)) button(ctx, summaryActions, signal, { label: "Rename subject", icon: ICON_EDIT, iconOnly: true, size: "icon-sm", variant: "ghost", title: "Rename or merge subject", onClick: () => openRenameSubject(subject) });
-			const rows = bySubject.get(subject)!.map(entry => ({ entry, element: renderRow(entry, signal) }));
-			group.append(summary, renderTable(rows.map(row => row.element)));
-			content.append(group);
-			groups.push({ subject, element: group, count: groupCount, rows });
+			usedSubjects.add(subject);
+			let group = groupsBySubject.get(subject);
+			if (!group) {
+				const scope = childScope(signal);
+				const element = el(doc, "details", "mt-group");
+				const initialOpen = !closedSubjects.has(subject);
+				element.open = initialOpen;
+				const summary = el(doc, "summary", "mt-group-summary");
+				const groupCount = el(doc, "span", "mt-group-count");
+				const summaryActions = el(doc, "span", "mt-group-actions");
+				// A click inside <summary> would also toggle the group.
+				summaryActions.addEventListener("click", event => event.preventDefault(), { signal: scope.signal });
+				summary.append(el(doc, "span", "mt-group-name", subject), groupCount, summaryActions);
+				const { wrap, tbody } = createTable();
+				element.append(summary, wrap);
+				const created: RenderedGroup = { subject, element, count: groupCount, summaryActions, tbody, scope, entries: [], rows: [], lastOpen: initialOpen };
+				element.addEventListener("toggle", () => {
+					if (element.open === created.lastOpen) return;
+					created.lastOpen = element.open;
+					const terms = searchTerms(search.value);
+					const searching = terms.length > 0;
+					// While searching, groups are forced open; that must not overwrite the user's own choice.
+					if (!searching) {
+						if (element.open) closedSubjects.delete(subject);
+						else closedSubjects.add(subject);
+						writeClosedSubjects(storage, closedSubjects);
+					}
+					if (!element.open) {
+						clearGroupBody(created);
+						return;
+					}
+					const matchingIds = searching
+						? new Set(created.entries.filter(entry => entryMatches(entry, terms)).map(entry => entry.id))
+						: undefined;
+					syncGroupBody(created, {
+						searching,
+						matchingIds,
+						syncBudget: { remaining: INITIAL_HYDRATE_COUNT },
+						onlyMatching: searching && closedSubjects.has(subject),
+					});
+				}, { signal: scope.signal });
+				group = created;
+				groupsBySubject.set(subject, group);
+			}
+			const canRename = data.subjects.includes(subject);
+			if (canRename && !group.renameScope) {
+				group.renameScope = childScope(group.scope.signal);
+				button(ctx, group.summaryActions, group.renameScope.signal, { label: "Rename subject", icon: ICON_EDIT, iconOnly: true, size: "icon-sm", variant: "ghost", title: "Rename or merge subject", onClick: () => openRenameSubject(subject) });
+			} else if (!canRename && group.renameScope) {
+				group.renameScope.abort();
+				group.renameScope = undefined;
+				group.summaryActions.replaceChildren();
+			}
+			group.entries = bySubject.get(subject)!;
+			groups.push(group);
+			desired.push(group.element);
 		}
-		const noMatch = el(doc, "p", "mt-muted");
-		content.append(noMatch);
+		for (const [subject, group] of groupsBySubject) {
+			if (usedSubjects.has(subject)) continue;
+			clearGroupBody(group);
+			group.renameScope?.abort();
+			group.scope.abort();
+			group.element.remove();
+			groupsBySubject.delete(subject);
+		}
+		desired.push(noMatch);
+		reconcileChildren(content, desired);
 		return { groups, noMatch };
 	};
 
-	/** The only place that shows, hides, opens and counts rendered entries. */
+	/** The only place that shows, hides, opens, mounts and counts rendered entries. */
 	const applyFilter = () => {
 		count.hidden = !rendered;
 		search.hidden = !rendered;
@@ -329,92 +650,162 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		const searching = terms.length > 0;
 		let matchingSaved = 0;
 		let anyMatch = false;
+		const usedRowIds = new Set<string>();
+		const syncBudget = { remaining: INITIAL_HYDRATE_COUNT };
 		for (const group of rendered.groups) {
+			const matchingIds = searching ? new Set<string>() : undefined;
 			let groupSaved = 0;
 			let groupMatches = false;
-			for (const row of group.rows) {
-				const match = entryMatches(row.entry, terms);
-				row.element.hidden = !match;
-				groupMatches ||= match;
-				if (match && row.entry.status === "saved") groupSaved++;
+			for (const entry of group.entries) {
+				const match = !searching || entryMatches(entry, terms);
+				if (match) {
+					matchingIds?.add(entry.id);
+					groupMatches = true;
+					if (entry.status === "saved") groupSaved++;
+				}
 			}
+			const isClosedByUser = closedSubjects.has(group.subject);
+			const open = searching ? (groupMatches || !isClosedByUser) : !isClosedByUser;
 			group.element.hidden = !groupMatches;
-			group.element.open = searching || !closedSubjects.has(group.subject);
+			group.lastOpen = open;
+			if (group.element.open !== open) group.element.open = open;
+			if (!open) {
+				clearGroupBody(group);
+			} else {
+				syncGroupBody(group, {
+					searching,
+					matchingIds,
+					syncBudget,
+					onlyMatching: searching && isClosedByUser,
+				}, usedRowIds);
+			}
 			group.count.textContent = String(groupSaved);
 			matchingSaved += groupSaved;
 			anyMatch ||= groupMatches;
+		}
+		for (const [id, row] of rowsById) {
+			if (usedRowIds.has(id)) continue;
+			disposeRow(row);
+			rowsById.delete(id);
 		}
 		count.textContent = searching ? `${matchingSaved} of ${data.entries.length}` : `${data.entries.length} saved`;
 		rendered.noMatch.hidden = anyMatch;
 		rendered.noMatch.textContent = `No mistakes match “${search.value.trim()}”.`;
 	};
 
-	search.addEventListener("input", applyFilter, { signal: viewSignal });
+	search.addEventListener("input", applyFilter, { signal });
 	search.addEventListener("keydown", event => {
 		if (event.key !== "Escape") return;
 		search.value = "";
 		applyFilter();
-	}, { signal: viewSignal });
+	}, { signal });
 
 	/** Imported drafts and rewrites waiting for review, and the offer to rewrite outdated entries. */
-	const renderReviewArea = (signal: AbortSignal) => {
-		reviewArea.replaceChildren();
-		if (!data) return;
-		if (data.outdated > 0 && !jobRunning) {
-			const notice = el(doc, "div", "mt-card mt-notice");
-			notice.append(el(doc, "p", "mt-notice-text", outdatedText(data.outdated)));
-			const error = el(doc, "p", "mt-error");
-			const actions = el(doc, "div", "mt-actions");
-			notice.append(error, actions);
-			button(ctx, actions, signal, {
-				label: `Suggest ${plural(data.outdated, "rewrite", "rewrites")}`,
-				variant: "outline",
-				onClick: async () => {
-					try {
-						await call(ctx, "start-rewrite", {});
-						await jobLine.load(true);
-					} catch (failure) { error.textContent = errorText(failure); }
-				},
-			});
-			reviewArea.append(notice);
+	const renderReviewArea = () => {
+		const desired: Element[] = [];
+		if (data && data.outdated > 0 && !jobRunning) {
+			if (!noticeState || noticeState.outdated !== data.outdated) {
+				noticeState?.scope.abort();
+				const scope = childScope(signal);
+				const notice = el(doc, "div", "mt-card mt-notice");
+				notice.append(el(doc, "p", "mt-notice-text", outdatedText(data.outdated)));
+				const error = el(doc, "p", "mt-error");
+				const actions = el(doc, "div", "mt-actions");
+				notice.append(error, actions);
+				button(ctx, actions, scope.signal, {
+					label: `Suggest ${plural(data.outdated, "rewrite", "rewrites")}`,
+					variant: "outline",
+					onClick: async () => {
+						error.textContent = "";
+						try {
+							await call(ctx, "start-rewrite", {});
+							await jobLine.load(true);
+						} catch (failure) { error.textContent = errorText(failure); }
+					},
+				});
+				noticeState = { outdated: data.outdated, element: notice, scope };
+			}
+			desired.push(noticeState.element);
+		} else if (noticeState) {
+			noticeState.scope.abort();
+			noticeState = undefined;
 		}
-		const review = renderReview(ctx, doc, signal, { review: data.review, subjects: data.subjects, dismissed: dismissedDrafts, viewSignal, reload: () => void load(), open: reviewOpen, onToggle: open => { reviewOpen = open; writeReviewOpen(storage, open); } });
-		if (review) reviewArea.append(review);
+		const review = data
+			? reviewSection.update({
+				review: data.review,
+				subjects: data.subjects,
+				dismissed: dismissedDrafts,
+				viewSignal: signal,
+				reload,
+				runAction,
+				open: reviewOpen,
+				onToggle: open => { reviewOpen = open; writeReviewOpen(storage, open); },
+			})
+			: undefined;
+		if (review) desired.push(review);
+		reconcileChildren(reviewArea, desired);
 	};
 
 	const render = () => {
-		scope.abort();
-		scope = childScope(viewSignal);
-		content.replaceChildren();
-		renderReviewArea(scope.signal);
-		rendered = renderContent(scope.signal);
+		renderReviewArea();
+		rendered = renderContent();
 		applyFilter();
 	};
 
 	const load = async () => {
-		try {
-			const next = await call(ctx, "list-entries", {});
-			if (viewSignal.aborted) return;
-			data = next;
-			if (reviewBeforeJob && hasNewReviewItems(reviewBeforeJob, next.review)) {
-				// Open for this view only, so an explicit close stays the saved choice.
-				reviewOpen = true;
-				reviewBeforeJob = undefined;
-			}
-			if (jobEnded) { reviewBeforeJob = undefined; jobEnded = false; }
-			// Drop Undo rows for entries restored elsewhere (e.g. from their session card).
-			for (const entry of next.entries) recentlyDeleted.delete(entry.id);
-			for (const entry of [...next.entries, ...next.review]) dismissedDrafts.delete(entry.id);
-			message = "";
-		} catch (error) {
-			if (viewSignal.aborted) return;
-			message = errorText(error);
+		if (loading) {
+			reloadNeeded = true;
+			return;
 		}
-		render();
+		loading = true;
+		try {
+			do {
+				reloadNeeded = false;
+				const startEpoch = requestEpoch;
+				let next: LibraryData | undefined;
+				let loadError = "";
+				try {
+					next = await call(ctx, "list-entries", {});
+				} catch (error) {
+					loadError = errorText(error);
+				}
+				if (signal.aborted) return;
+				if (startEpoch !== requestEpoch) {
+					if (pendingActions > 0) {
+						missedRefresh = true;
+						reloadNeeded = false;
+					} else {
+						reloadNeeded = true;
+					}
+					continue;
+				}
+				if (next) {
+					data = next;
+					if (reviewBeforeJob && hasNewReviewItems(reviewBeforeJob, next.review)) {
+						// Open for this view only, so an explicit close stays the saved choice.
+						reviewOpen = true;
+						reviewBeforeJob = undefined;
+					}
+					if (jobEnded) { reviewBeforeJob = undefined; jobEnded = false; }
+					// Drop Undo rows for entries restored elsewhere (e.g. from their session card).
+					for (const entry of next.entries) recentlyDeleted.delete(entry.id);
+					for (const entry of [...next.entries, ...next.review]) dismissedDrafts.delete(entry.id);
+					message = "";
+				} else {
+					message = loadError;
+				}
+				render();
+			} while (reloadNeeded && !signal.aborted);
+		} finally {
+			loading = false;
+		}
 	};
 
-	subscribeRefresh(viewSignal, () => void load());
+	subscribeRefresh(signal, () => {
+		if (pendingActions > 0) missedRefresh = true;
+		else void load();
+	});
 	render();
 	void load();
-	return () => { scope.abort(); root.remove(); };
+	return () => { libraryScope.abort(); root.remove(); };
 }

@@ -61,6 +61,7 @@
 .mt-root .mt-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .mt-root .mt-table th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted-foreground, #8889); padding: 8px 12px; border-top: 1px solid var(--border, #8885); }
 .mt-root .mt-table td { vertical-align: top; padding: 10px 12px; border-top: 1px solid var(--border, #8885); overflow-wrap: anywhere; }
+.mt-root .mt-row-placeholder td { height: 84px; }
 .mt-root .mt-table th:nth-child(1) { width: 16%; }
 .mt-root .mt-table th:nth-child(2) { width: 22%; }
 .mt-root .mt-table th:nth-child(3) { width: 24%; }
@@ -102,7 +103,9 @@
   .mt-root .mt-table, .mt-root .mt-table tbody, .mt-root .mt-table tr, .mt-root .mt-table td { display: block; width: 100%; }
   .mt-root .mt-table thead { display: none; }
   .mt-root .mt-table tr { border-top: 1px solid var(--border, #8885); padding: 6px 0; }
+  .mt-root .mt-row-placeholder { min-height: 120px; }
   .mt-root .mt-table td { border-top: 0; padding: 4px 14px; }
+  .mt-root .mt-row-placeholder td { height: auto; }
   .mt-root .mt-table td[data-label]:not([data-label=""])::before { content: attr(data-label); display: block; font-size: 12px; font-weight: 600; color: var(--muted-foreground, #8889); }
   .mt-root .mt-icon-actions { justify-content: flex-start; }
 }

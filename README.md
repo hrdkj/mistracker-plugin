@@ -49,7 +49,8 @@ Each entry has:
 
 To fix or merge subjects (say, "ML" and "Machine Learning"), click the pencil on a
 subject's header in the library and rename it. Renaming it to an existing subject merges
-the two.
+the two. Click a subject's header to fold it away; your browser remembers which subjects you
+folded. A search still shows matches inside folded subjects.
 
 Everything is editable afterwards:
 
