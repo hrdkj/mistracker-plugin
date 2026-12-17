@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import { UNDO_RETENTION_MS, WRITING_FORMAT, type Cause, type Entry, type Settings } from "./contract.ts";
+import { UNDO_RETENTION_MS, WRITING_FORMAT, type Cause, type Entry, type Settings, type SubjectLook, type SubjectLookRecord } from "./contract.ts";
 import { errorText } from "./util.ts";
 
 /** What an import decided for one concluded problem, so it is not drafted (or paid for) twice. */
@@ -20,6 +20,9 @@ export interface StoreState {
 	settings: Settings;
 	/** Problems already handled by an import, keyed by backfill.problemKey. Added in 0.4.0. */
 	imports: Record<string, ImportRecord>;
+	/** Pictures and colours the learner chose for subjects. A list rather than a map keyed by
+	 * subject, since any text (even "__proto__") can be a subject. Added in 0.5.0. */
+	subjectLooks: SubjectLookRecord[];
 }
 
 export interface Store {
@@ -100,6 +103,7 @@ export function openStore(directory: string): Store {
 	state.settings ??= { customStyle: "" };
 	state.settings.customStyle ??= "";
 	state.imports ??= {};
+	if (!Array.isArray(state.subjectLooks)) state.subjectLooks = [];
 	return {
 		get: () => state,
 		change(update) {
@@ -152,6 +156,13 @@ export function sessionSubjects(state: StoreState, chatId: string): string[] {
 /** Move every entry (any status, so Undo stays consistent) from one subject to another.
  * Renaming to an existing subject merges the two. Returns the number of saved entries moved. */
 export function renameSubject(state: StoreState, from: string, to: string, now: string): number {
+	// The look follows the rename; on a merge, the subject merged into keeps its own.
+	const looks = state.subjectLooks;
+	const source = looks.findIndex(look => look.subject === from);
+	if (source >= 0) {
+		if (looks.some(look => look.subject === to)) looks.splice(source, 1);
+		else looks[source] = { ...looks[source]!, subject: to };
+	}
 	let moved = 0;
 	for (const entry of Object.values(state.entries)) {
 		if (entry.subject !== from) continue;
@@ -160,6 +171,12 @@ export function renameSubject(state: StoreState, from: string, to: string, now: 
 		if (entry.status === "saved") moved++;
 	}
 	return moved;
+}
+
+/** Set or clear (with an empty look) the learner's own look for a subject. */
+export function setSubjectLook(state: StoreState, subject: string, look: SubjectLook): void {
+	state.subjectLooks = state.subjectLooks.filter(record => record.subject !== subject);
+	if (look.icon || look.emoji || look.color) state.subjectLooks.push({ subject, ...look });
 }
 
 /** Is this an unsaved entry (pending, dismissed or deleted) last changed more than the

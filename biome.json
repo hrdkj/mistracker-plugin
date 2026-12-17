@@ -74,6 +74,7 @@
         "src/ui-common.ts",
         "src/search.ts",
         "src/subject-icons.ts",
+        "src/subject-editor.ts",
         "src/contract.ts",
         "src/util.ts"
       ],

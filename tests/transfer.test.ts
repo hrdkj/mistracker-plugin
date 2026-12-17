@@ -24,7 +24,7 @@ function entry(id: string, overrides: Partial<Entry> = {}): Entry {
 }
 
 function state(...entries: Entry[]): StoreState {
-	return { version: 2, revision: 0, entries: Object.fromEntries(entries.map(e => [e.id, e])), settings: { customStyle: "" }, imports: {} };
+	return { version: 2, revision: 0, entries: Object.fromEntries(entries.map(e => [e.id, e])), settings: { customStyle: "" }, imports: {}, subjectLooks: [] };
 }
 
 /** A valid entry id, as the plugin makes them. */
