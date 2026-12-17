@@ -63,9 +63,11 @@ moment; there is no separate Save step for edits.
 - **Enter** finishes the concept or subject. In *why it happened* and *how to avoid*, Enter
   adds a line and **Ctrl+Enter** (**⌘ Enter** on a Mac) finishes.
 - **Escape** throws away what you typed in that field.
-- The cause is a menu: click its chip and pick another cause.
+- The subject and the cause are menus: click the chip and pick another. **New subject…**
+  at the end of the subject menu lets you type one.
 - In the library, the pencil on a row outlines everything you can change and shows the
-  entry's subject, so you can move it to another subject.
+  entry's subject, so you can move it to another subject. It turns off when you click
+  outside the row, press **Escape**, or use another row's pencil.
 - If a change can't be saved, the field keeps your text, marks it in red and tells you why.
   Click it to try again.
 

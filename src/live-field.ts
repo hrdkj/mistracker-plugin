@@ -13,8 +13,8 @@ export interface LiveField {
 	element: HTMLElement;
 	/** Show a value saved elsewhere, unless the learner is typing in this field. */
 	set(value: string): void;
-	/** Open the source for editing, with the caret at the end. */
-	edit(): void;
+	/** Open the source for editing, with the caret at the end or the whole text selected. */
+	edit(selectAll?: boolean): void;
 }
 
 type TextKey = Exclude<keyof EntryFields, "cause">;
@@ -26,13 +26,11 @@ export interface LiveTextOptions {
 	className?: string;
 	/** Plain text instead of Markdown (the subject). */
 	plain?: boolean;
-	/** Suggestions for a plain field (existing subjects). */
-	suggestions?: readonly string[];
+	/** Called when the source closes, with the value now shown. */
+	onDone?: (value: string) => void;
 	commit: CommitField;
 	signal: AbortSignal;
 }
-
-let fieldCount = 0;
 
 /** Saves still on their way; Save and Accept wait for them, since clicking a button is also
  * what moves focus out of the field being edited and starts its save. */
@@ -166,10 +164,12 @@ export function liveText(ctx: PluginFrontendContext, doc: Document, options: Liv
 			value = saved;
 			error.textContent = `${label} can't be empty, so it was left as it was.`;
 			show();
+			options.onDone?.(value);
 			return;
 		}
 		value = next;
 		show();
+		options.onDone?.(value);
 		if (value === saved) return;
 		const attempt = value;
 		element.classList.add("mt-live-saving");
@@ -211,18 +211,6 @@ export function liveText(ctx: PluginFrontendContext, doc: Document, options: Liv
 		source.setAttribute("aria-label", label);
 		source.spellcheck = true;
 		if (area) (source as HTMLTextAreaElement).rows = 1;
-		if (options.suggestions?.length && !area) {
-			const list = el(doc, "datalist");
-			list.id = `mt-live-list-${++fieldCount}`;
-			for (const suggestion of options.suggestions) {
-				const option = el(doc, "option");
-				option.value = suggestion;
-				list.append(option);
-			}
-			element.append(list);
-			source.setAttribute("list", list.id);
-			source.addEventListener("blur", () => list.remove(), { once: true });
-		}
 		matchFont(source, rendered);
 		const height = rendered.getBoundingClientRect?.().height ?? 0;
 		rendered.hidden = true;
@@ -255,8 +243,11 @@ export function liveText(ctx: PluginFrontendContext, doc: Document, options: Liv
 		);
 		source.addEventListener("blur", () => void finish(source, true), { once: true });
 		source.focus();
-		const at = Math.min(caret ?? source.value.length, source.value.length);
-		source.setSelectionRange(at, at);
+		if (caret === -1) source.select();
+		else {
+			const at = Math.min(caret ?? source.value.length, source.value.length);
+			source.setSelectionRange(at, at);
+		}
 	};
 
 	// A pointer press waits for its click, so dragging over the text still selects it.
@@ -304,52 +295,207 @@ export function liveText(ctx: PluginFrontendContext, doc: Document, options: Liv
 			error.textContent = "";
 			show();
 		},
-		edit: () => edit(),
+		edit: selectAll => edit(selectAll ? -1 : undefined),
 	};
 }
 
-/** The cause as a chip that is also a menu: picking another cause saves it. */
-export function liveCause(doc: Document, cause: Cause, commit: CommitField, signal: AbortSignal): HTMLElement {
-	const wrap = el(doc, "span", "mt-live-cause");
-	const select = el(doc, "select", "mt-chip mt-cause mt-cause-select");
-	select.setAttribute("aria-label", "Cause");
-	for (const option of CAUSES) {
-		const item = el(doc, "option", undefined, option);
-		item.value = option;
-		select.append(item);
+/** Whether one of these chips has its menu open. Clicks in the menu land outside the row,
+ * so the row pencil must not take them as a click elsewhere. */
+let openMenus = 0;
+export const isMenuOpen = () => openMenus > 0;
+
+const CHEVRON =
+	'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+
+/** A chip that opens the app's own menu, so the choices look and scroll like the rest of the app. */
+function menuChip(
+	ctx: PluginFrontendContext,
+	doc: Document,
+	options: { className: string; label: string; items: () => { key: string; label: string; onSelect: () => void }[]; signal: AbortSignal },
+) {
+	const chip = el(doc, "button", `mt-chip mt-menu-chip ${options.className}`);
+	chip.type = "button";
+	chip.setAttribute("aria-haspopup", "menu");
+	const text = el(doc, "span", "mt-menu-chip-text");
+	const icon = el(doc, "span", "mt-menu-chip-icon");
+	icon.innerHTML = CHEVRON;
+	chip.append(text, icon);
+	let open = false;
+	let menu: { dispose(): void } | undefined;
+	let scrollWatch: AbortController | undefined;
+	const closed = () => {
+		scrollWatch?.abort();
+		if (!open) return;
+		open = false;
+		openMenus--;
+		chip.setAttribute("aria-expanded", "false");
+	};
+	chip.addEventListener(
+		"click",
+		() => {
+			const wasOpen = open;
+			if (!wasOpen) {
+				open = true;
+				openMenus++;
+				chip.setAttribute("aria-expanded", "true");
+			}
+			// Opening again on the same chip closes the menu (and calls onClose).
+			menu = ctx.ui.openMenu(
+				chip,
+				{
+					label: options.label,
+					items: options.items().map(item => ({
+						...item,
+						onSelect: () => {
+							closed();
+							item.onSelect();
+						},
+					})),
+					onClose: closed,
+				},
+				{ signal: options.signal },
+			);
+			if (wasOpen) {
+				closed();
+				return;
+			}
+			// The menu stays where it opened; once the page scrolls it would float away from the chip.
+			scrollWatch = new AbortController();
+			doc.addEventListener(
+				"scroll",
+				event => {
+					if ((event.target as Element | null)?.closest?.("[role='menu']")) return;
+					menu?.dispose();
+					closed();
+				},
+				{ capture: true, passive: true, signal: scrollWatch.signal },
+			);
+		},
+		{ signal: options.signal },
+	);
+	options.signal.addEventListener("abort", closed, { once: true });
+	return { chip, text };
+}
+
+/** Saves a chip's choice; on failure shows why and puts the old choice back. */
+async function saveChoice<K extends "cause" | "subject">(
+	commit: CommitField,
+	key: K,
+	value: EntryFields[K],
+	error: HTMLElement,
+	signal: AbortSignal,
+): Promise<boolean> {
+	try {
+		await track(commit(key, value));
+		if (!signal.aborted) error.textContent = "";
+		return true;
+	} catch (failure) {
+		if (!signal.aborted) error.textContent = `Not saved: ${errorText(failure)}`;
+		return false;
 	}
-	let saved = cause;
+}
+
+/** The cause as a chip that opens a menu of causes; picking one saves it. */
+export function liveCause(ctx: PluginFrontendContext, doc: Document, cause: Cause, commit: CommitField, signal: AbortSignal): HTMLElement {
+	const wrap = el(doc, "span", "mt-live-choice mt-live-cause");
+	const error = el(doc, "span", "mt-live-error");
+	let current = cause;
+	const { chip, text } = menuChip(ctx, doc, {
+		className: "mt-cause",
+		label: "Cause",
+		signal,
+		items: () =>
+			CAUSES.map(option => ({
+				key: option,
+				label: option === current ? `✓ ${option}` : `\u2003${option}`,
+				onSelect: () => void pick(option),
+			})),
+	});
 	const paint = (value: Cause) => {
-		select.value = value;
+		text.textContent = value;
 		const group = CAUSE_GROUPS[value];
-		if (group) {
-			select.dataset.causeGroup = group;
-			select.title = `${CAUSE_GROUP_HINTS[group]} Pick another cause to change it.`;
-		}
+		if (group) chip.dataset.causeGroup = group;
+		chip.title = `${group ? `${CAUSE_GROUP_HINTS[group]} ` : ""}Click to change the cause.`;
+		chip.setAttribute("aria-label", `Cause: ${value}. Change`);
+	};
+	const pick = async (next: Cause) => {
+		if (next === current) return;
+		const before = current;
+		current = next;
+		paint(next);
+		if (await saveChoice(commit, "cause", next, error, signal)) return;
+		current = before;
+		paint(before);
 	};
 	paint(cause);
-	const error = el(doc, "span", "mt-live-error");
-	select.addEventListener(
-		"change",
-		async () => {
-			const next = select.value as Cause;
-			paint(next);
-			try {
-				await track(commit("cause", next));
-				if (signal.aborted) return;
-				saved = next;
-				error.textContent = "";
-			} catch (failure) {
-				if (signal.aborted) return;
-				paint(saved);
-				error.textContent = `Not saved: ${errorText(failure)}`;
-			}
-		},
-		{ signal },
-	);
-	const chip = el(doc, "span", "mt-cause-wrap");
-	chip.append(select);
 	wrap.append(chip, error);
+	return wrap;
+}
+
+/** The subject as a chip that opens a menu of your subjects, plus "New subject…" to type one. */
+export function liveSubject(
+	ctx: PluginFrontendContext,
+	doc: Document,
+	subject: string,
+	subjects: readonly string[],
+	commit: CommitField,
+	signal: AbortSignal,
+): HTMLElement {
+	const wrap = el(doc, "span", "mt-live-choice mt-live-subject");
+	const error = el(doc, "span", "mt-live-error");
+	let current = subject;
+	const typed = liveText(ctx, doc, {
+		key: "subject",
+		value: subject,
+		className: "mt-chip",
+		plain: true,
+		commit: async (key, value) => {
+			await commit(key, value);
+			current = value as string;
+		},
+		onDone: value => {
+			text.textContent = value;
+			typed.element.hidden = true;
+			chip.hidden = false;
+			chip.focus();
+		},
+		signal,
+	});
+	typed.element.hidden = true;
+	const { chip, text } = menuChip(ctx, doc, {
+		className: "",
+		label: "Subject",
+		signal,
+		items: () => [
+			...[...new Set([current, ...subjects])]
+				.sort((a, b) => a.localeCompare(b))
+				.map(option => ({ key: `s:${option}`, label: option === current ? `✓ ${option}` : `\u2003${option}`, onSelect: () => void pick(option) })),
+			{
+				key: "new",
+				label: "＋ New subject…",
+				onSelect: () => {
+					chip.hidden = true;
+					typed.element.hidden = false;
+					typed.edit(true);
+				},
+			},
+		],
+	});
+	text.textContent = subject;
+	chip.title = "Click to move this mistake to another subject.";
+	chip.setAttribute("aria-label", `Subject: ${subject}. Change`);
+	const pick = async (next: string) => {
+		if (next === current) return;
+		const before = current;
+		current = next;
+		text.textContent = next;
+		typed.set(next);
+		if (await saveChoice(commit, "subject", next, error, signal)) return;
+		current = before;
+		text.textContent = before;
+		typed.set(before);
+	};
+	wrap.append(chip, typed.element, error);
 	return wrap;
 }
 
@@ -361,17 +507,13 @@ export function liveFields(
 	options: { subjects: readonly string[]; commit: CommitField; signal: AbortSignal },
 ): HTMLElement {
 	const box = el(doc, "div", "mt-fields mt-fields-live");
-	const text = (key: TextKey, className?: string) =>
-		liveText(ctx, doc, {
-			key,
-			value: fields[key],
-			className,
-			commit: options.commit,
-			signal: options.signal,
-			...(key === "subject" ? { plain: true, suggestions: options.subjects } : {}),
-		}).element;
+	const text = (key: Exclude<TextKey, "subject">, className?: string) =>
+		liveText(ctx, doc, { key, value: fields[key], className, commit: options.commit, signal: options.signal }).element;
 	const meta = el(doc, "div", "mt-meta");
-	meta.append(text("subject", "mt-chip"), liveCause(doc, fields.cause, options.commit, options.signal));
+	meta.append(
+		liveSubject(ctx, doc, fields.subject, options.subjects, options.commit, options.signal),
+		liveCause(ctx, doc, fields.cause, options.commit, options.signal),
+	);
 	box.append(text("concept", "mt-concept mt-text"), meta);
 	for (const [key, name] of [
 		["whyHappened", "why"],

@@ -2,7 +2,7 @@
 import type { PluginFrontendContext } from "learnharness-plugin-api";
 import { type Entry, type EntryFields, FIELD_LIMITS, type OperationOutput } from "./contract.ts";
 import { causeChip, el } from "./form.ts";
-import { type CommitField, isEditing, liveCause, liveText } from "./live-field.ts";
+import { type CommitField, isEditing, isMenuOpen, liveCause, liveSubject, liveText } from "./live-field.ts";
 import { mountJobLine } from "./job-line.ts";
 import { hasNewReviewItems, readClosedSubjects, readReviewOpen, writeClosedSubjects, writeReviewOpen } from "./review-fold.ts";
 import { createReviewSection, outdatedText } from "./review.ts";
@@ -307,6 +307,30 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		row.replaceChildren(td);
 	};
 
+	/** The one row whose pencil is on. Pressing or focusing anywhere outside it, Escape, or
+	 * another row's pencil turns it off, so it never stays lit on a row you left. */
+	let editingRow: HTMLTableRowElement | undefined;
+	const setEditingRow = (row: HTMLTableRowElement | undefined) => {
+		if (editingRow === row) return;
+		editingRow?.classList.remove("mt-row-editing");
+		editingRow = row;
+		row?.classList.add("mt-row-editing");
+	};
+	const leaveRow = (event: Event) => {
+		if (!editingRow || isMenuOpen()) return;
+		if (!editingRow.isConnected || !editingRow.contains(event.target as Node)) setEditingRow(undefined);
+	};
+	doc.addEventListener("pointerdown", leaveRow, { capture: true, signal });
+	doc.addEventListener("focusin", leaveRow, { signal });
+	doc.addEventListener(
+		"keydown",
+		event => {
+			// Escape inside a field only closes the field; a second Escape turns the pencil off.
+			if (event.key === "Escape" && editingRow && !isEditing(editingRow) && !isMenuOpen()) setEditingRow(undefined);
+		},
+		{ signal },
+	);
+
 	/** Every field edits in place and saves when focus leaves it. The pencil shows which parts
 	 * can change and adds the subject, which is otherwise the group heading. */
 	const populateSavedRow = (row: HTMLTableRowElement, getEntry: () => Entry, setEntry: (entry: Entry) => void, rowSignal: AbortSignal) => {
@@ -319,19 +343,12 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 				if (result.entry.subject === getEntry().subject) setEntry(result.entry);
 				reload();
 			});
-		const live = (key: "subject" | "concept" | "whyHappened" | "howToAvoid", className: string) =>
-			liveText(ctx, doc, {
-				key,
-				value: entry[key],
-				className,
-				commit,
-				signal: rowSignal,
-				...(key === "subject" ? { plain: true, suggestions: data?.subjects ?? [] } : {}),
-			}).element;
+		const live = (key: "concept" | "whyHappened" | "howToAvoid", className: string) =>
+			liveText(ctx, doc, { key, value: entry[key], className, commit, signal: rowSignal }).element;
 		const concept = cell("Concept", "mt-col-concept");
 		const subject = el(doc, "div", "mt-row-subject");
-		subject.append(el(doc, "span", "mt-field-label", "Subject"), live("subject", "mt-chip"));
-		concept.append(subject, live("concept", "mt-concept"), liveCause(doc, entry.cause, commit, rowSignal));
+		subject.append(liveSubject(ctx, doc, entry.subject, data?.subjects ?? [], commit, rowSignal));
+		concept.append(subject, live("concept", "mt-concept"), liveCause(ctx, doc, entry.cause, commit, rowSignal));
 		const problem = cell("Problem", "mt-col-problem");
 		if (entry.problemStatement) mountClampedProblem(problem, entry.problemStatement, rowSignal);
 		else problem.append(el(doc, "span", "mt-muted", "—"));
@@ -359,9 +376,7 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 			size: "icon-sm",
 			variant: "ghost",
 			title: "Edit: click any text in the row to change it",
-			onClick: () => {
-				row.classList.toggle("mt-row-editing");
-			},
+			onClick: () => setEditingRow(editingRow === row ? undefined : row),
 		});
 		button(ctx, icons, rowSignal, {
 			label: "Delete",

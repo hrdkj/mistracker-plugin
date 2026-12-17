@@ -51,15 +51,19 @@
 .mt-root .mt-live-plain { display: inline-block; }
 .mt-root .mt-live-plain .mt-live-view { margin: 0; }
 .mt-root .mt-live-plain .mt-live-source { width: auto; min-width: 16ch; margin: 0; padding: 0 8px; border-radius: 999px; }
-/* The cause is a chip that opens a menu of causes. */
-.mt-root .mt-live-cause { position: relative; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.mt-root .mt-cause-select { appearance: none; -webkit-appearance: none; padding-right: 20px; font: inherit; font-size: 12px; cursor: pointer; background-clip: padding-box; }
-.mt-root .mt-cause-select:focus-visible { outline: 2px solid var(--ring, #60a5fa); outline-offset: 1px; }
-.mt-root .mt-cause-select option { color: var(--foreground, inherit); background: var(--background, Canvas); }
-.mt-root .mt-cause-wrap { position: relative; display: inline-flex; max-width: 100%; }
-.mt-root .mt-cause-wrap::after { content: "▾"; position: absolute; top: 50%; right: 7px; transform: translateY(-50%); pointer-events: none; font-size: 10px; opacity: 0.7; }
+/* Cause and subject are chips that open the app's menu. */
+.mt-root .mt-live-choice { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 100%; }
+.mt-root .mt-menu-chip { gap: 4px; max-width: 100%; font: inherit; font-size: 12px; background: transparent; color: inherit; cursor: pointer; transition: background-color 0.12s, border-color 0.12s; }
+.mt-root .mt-menu-chip:not([data-cause-group]):hover, .mt-root .mt-menu-chip[aria-expanded="true"]:not([data-cause-group]) { background: color-mix(in oklab, var(--muted-foreground, #888) 14%, transparent); }
+.mt-root .mt-menu-chip[data-cause-group]:hover, .mt-root .mt-menu-chip[data-cause-group][aria-expanded="true"] { border-color: color-mix(in oklab, var(--mt-cause-hue) 75%, transparent); }
+.mt-root .mt-menu-chip:focus-visible { outline: 2px solid var(--ring, #60a5fa); outline-offset: 1px; }
+.mt-root .mt-menu-chip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mt-root .mt-menu-chip-icon { display: inline-flex; flex: none; opacity: 0.55; transition: opacity 0.12s, transform 0.12s; }
+.mt-root .mt-menu-chip-icon svg { width: 11px; height: 11px; }
+.mt-root .mt-menu-chip:hover .mt-menu-chip-icon { opacity: 1; }
+.mt-root .mt-menu-chip[aria-expanded="true"] .mt-menu-chip-icon { opacity: 1; transform: rotate(180deg); }
 .mt-root .mt-col-concept .mt-live-cause { margin-top: 6px; }
-.mt-root .mt-col-concept .mt-cause-select { margin-top: 0; }
+.mt-root .mt-col-concept .mt-live-cause .mt-cause { margin-top: 0; }
 .mt-root .mt-edit-hint { margin: -2px 0 8px; font-size: 12px; }
 .mt-root .mt-fields-live .mt-meta { align-items: center; }
 
@@ -101,8 +105,8 @@
 .mt-root .mt-col-concept .mt-cause { margin-top: 6px; max-width: 100%; white-space: normal; line-height: 16px; padding-top: 2px; padding-bottom: 2px; }
 .mt-root .mt-icon-actions { display: flex; justify-content: flex-end; gap: 2px; }
 /* The pencil marks every editable part of a row and shows its subject, which is otherwise the group. */
-.mt-root .mt-row-subject { display: none; align-items: center; gap: 6px; margin-bottom: 6px; }
-.mt-root .mt-row-editing .mt-row-subject { display: flex; }
+.mt-root .mt-row-subject { display: none; margin-bottom: 8px; }
+.mt-root .mt-row-editing .mt-row-subject { display: block; }
 .mt-root .mt-row-editing > td { background: color-mix(in oklab, var(--muted-foreground, #888) 5%, transparent); }
 .mt-root .mt-row-editing .mt-live-view { outline: 1px dashed color-mix(in oklab, var(--muted-foreground, #888) 55%, transparent); }
 .mt-root .mt-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
