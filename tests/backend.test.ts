@@ -60,6 +60,18 @@ test("dismiss, update and delete", async () => {
 	assert.deepEqual((await call("list-entries")).subjects, [], "deleted entries do not count as subjects");
 });
 
+test("a proposal can be edited before it is saved, and stays pending", async () => {
+	const { call, tool } = setup();
+	const id = (await tool().execute("a", fields)).details.proposalId;
+	const edited = await call("update-entry", { id, edits: { concept: "Edited in place" } });
+	assert.equal(edited.entry.status, "pending");
+	assert.equal(edited.entry.concept, "Edited in place");
+	assert.equal((await call("list-entries")).entries.length, 0, "an edited proposal is still not in the library");
+	const saved = await call("save-proposal", { id });
+	assert.equal(saved.entry.concept, "Edited in place");
+	await assert.rejects(async () => call("update-entry", { id, edits: { concept: "" } }), /Concept is required/);
+});
+
 test("undo restores dismissed proposals to pending and deleted entries to saved", async () => {
 	const { call, tool } = setup();
 	const a = (await tool().execute("a", fields)).details.proposalId;

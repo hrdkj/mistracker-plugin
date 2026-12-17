@@ -4,8 +4,8 @@ A mistake tracker that fills itself while you practice.
 
 When the LearnHarness **practice agent** concludes a problem where your answer exposed
 a real gap in your thinking, it drafts one mistake entry: what concept you missed, *why*
-it happened and *how to avoid it* next time. You **Save**, **Edit** or **Dismiss** it
-right in the session. Saved entries live in a **Mistracker** view, grouped by subject,
+it happened and *how to avoid it* next time. You change it right on the card if you
+want, then **Save** or **Dismiss** it in the session. Saved entries live in a **Mistracker** view, grouped by subject,
 in a table built for a quick review before an exam. A search box finds entries by every
 word you type, in any order, across all of their text.
 
@@ -52,9 +52,25 @@ subject's header in the library and rename it. Renaming it to an existing subjec
 the two. Click a subject's header to fold it away; your browser remembers which subjects you
 folded. A search still shows matches inside folded subjects.
 
-Everything is editable afterwards:
+### Editing a mistake
 
-![Editing a saved mistake](docs/edit.png)
+Every entry is editable where you read it: on the session card, in the library table and in
+**To review**. Each field shows as it will look, with Markdown, math and code rendered. Click
+the text to change it: it turns into its source (`**bold**`, `$x^2$`, `` `code` ``) with the
+cursor where you clicked, and it renders again when you click away. Your change saves at that
+moment; there is no separate Save step for edits.
+
+- **Enter** finishes the concept or subject. In *why it happened* and *how to avoid*, Enter
+  adds a line and **Ctrl+Enter** (**⌘ Enter** on a Mac) finishes.
+- **Escape** throws away what you typed in that field.
+- The cause is a menu: click its chip and pick another cause.
+- In the library, the pencil on a row outlines everything you can change and shows the
+  entry's subject, so you can move it to another subject.
+- If a change can't be saved, the field keeps your text, marks it in red and tells you why.
+  Click it to try again.
+
+Editing is worth the few seconds: putting the mistake in your own words is part of learning
+from it.
 
 Dismiss and Delete can be undone. A dismissed proposal keeps an **Undo** link on its
 session card, and a deleted entry collapses to an **Undo** row in the library and on its
@@ -82,8 +98,8 @@ from before you installed Mistracker. **Find problems** only reads your sessions
 entries** then asks a model to write one entry per problem from its transcript, or to skip a
 problem with nothing worth recording.
 
-Drafts wait under **To review (N)** at the top of the library, with **Save**, **Edit** and
-**Dismiss**. The section is folded by default so your saved mistakes stay in view; click its
+Drafts wait under **To review (N)** at the top of the library. Change anything in place, then
+**Save** or **Dismiss**. The section is folded by default so your saved mistakes stay in view; click its
 header to open or close it. Your browser remembers the choice, and the section opens by
 itself when an import or rewrite finishes with new drafts. Nothing is saved without you. Each problem is drafted at most once, even after
 you dismiss its draft. A draft that failed is tried again on the next import.
@@ -98,8 +114,8 @@ or rewritten entry is one model request, which can cost money on paid connection
 Each entry remembers which version of the writing rules and which writing style it was
 written in. When a release changes the rules, or you change your style, the library offers
 **Suggest N rewrites** for the entries written under the old ones. Each suggestion shows the
-current and suggested text side by side under **To review**: **Accept** it, **Edit** it
-first, or **Keep current**. Rewrites change the concept, why and how to avoid; the subject
+current and suggested text side by side under **To review**. Change the suggestion in place
+if you want, then **Accept** it or **Keep current**. Rewrites change the concept, why and how to avoid; the subject
 and cause stay as they are. The model reads the original session when it is still there, so
 the facts stay right. If you edit an entry's concept, why or how to avoid while its suggestion
 waits, the suggestion is dropped so it can't replace your edit; the next **Suggest N

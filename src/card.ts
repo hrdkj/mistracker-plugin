@@ -1,7 +1,8 @@
-/** Inline transcript card for propose_mistake: Save / Edit / Dismiss. */
+/** Inline transcript card for propose_mistake: edit in place, then Save or Dismiss. */
 import type { PluginFrontendContext, PluginToolRenderProps } from "learnharness-plugin-api";
-import { pickFields, type EntryOperation, type OperationInput, type OperationOutput } from "./contract.ts";
-import { createEntryForm, el, renderFields } from "./form.ts";
+import type { EntryOperation, OperationInput, OperationOutput } from "./contract.ts";
+import { el } from "./form.ts";
+import { type CommitField, isEditing, liveFields, saveAfterEdits } from "./live-field.ts";
 import { button, call, childScope, errorText, subscribeRefresh } from "./ui-common.ts";
 
 type ProposalView = OperationOutput<"get-proposal">;
@@ -34,7 +35,6 @@ export function mountCard(ctx: PluginFrontendContext, container: HTMLElement, to
 	}
 
 	let scope = childScope(tool.signal);
-	let editing = false;
 	let busy = false;
 	let current: ProposalView | undefined;
 	let message = "";
@@ -62,7 +62,6 @@ export function mountCard(ctx: PluginFrontendContext, container: HTMLElement, to
 				const result = await call(ctx, operation, input);
 				if (tool.signal.aborted) return;
 				current = { entry: result.entry, subjects: current?.subjects ?? [] };
-				editing = false;
 			} catch (error) {
 				message = errorText(error);
 			} finally {
@@ -101,43 +100,21 @@ export function mountCard(ctx: PluginFrontendContext, container: HTMLElement, to
 			return;
 		}
 		root.classList.remove("mt-card-compact");
-		root.append(header("Add this to your mistake tracker?"));
-		const form = editing ? createEntryForm(doc, pickFields(entry), current.subjects) : undefined;
 		root.append(
-			form
-				? form.element
-				: renderFields(doc, entry, (box, text) => {
-						ctx.ui.mountMarkdown(box, { text }, { signal });
-					}),
+			header("Add this to your mistake tracker?"),
+			el(doc, "p", "mt-muted mt-edit-hint", "Click any part to change it. Your changes save as you go."),
 		);
+		/** Saves the field on the pending entry and keeps this render, so typing elsewhere goes on. */
+		const commit: CommitField = async (key, value) => {
+			const result = await call(ctx, "update-entry", { id: entry.id, edits: { [key]: value } });
+			if (current) current = { ...current, entry: result.entry };
+		};
+		root.append(liveFields(ctx, doc, entry, { subjects: current.subjects, commit, signal }));
 		if (message) root.append(el(doc, "p", "mt-error", message));
 		const actions = el(doc, "div", "mt-actions");
 		root.append(actions);
-		if (form) {
-			button(ctx, actions, signal, { label: "Save", onClick: () => run("save-proposal", { id: entry.id, edits: form.read() }) });
-			button(ctx, actions, signal, {
-				label: "Cancel",
-				variant: "ghost",
-				onClick: () => {
-					editing = false;
-					message = "";
-					render();
-				},
-			});
-			form.focus();
-		} else {
-			button(ctx, actions, signal, { label: "Save", onClick: () => run("save-proposal", { id: entry.id }) });
-			button(ctx, actions, signal, {
-				label: "Edit",
-				variant: "outline",
-				onClick: () => {
-					editing = true;
-					message = "";
-					render();
-				},
-			});
-			button(ctx, actions, signal, { label: "Dismiss", variant: "ghost", onClick: () => run("dismiss-proposal", { id: entry.id }) });
-		}
+		button(ctx, actions, signal, { label: "Save", onClick: () => saveAfterEdits(() => run("save-proposal", { id: entry.id })) });
+		button(ctx, actions, signal, { label: "Dismiss", variant: "ghost", onClick: () => run("dismiss-proposal", { id: entry.id }) });
 	};
 
 	const load = async () => {
@@ -146,9 +123,8 @@ export function mountCard(ctx: PluginFrontendContext, container: HTMLElement, to
 			if (tool.signal.aborted) return;
 			const changed = current?.entry?.status !== view.entry?.status || current?.entry?.updatedAt !== view.entry?.updatedAt;
 			current = view;
-			// Keep an open edit form unless the entry changed elsewhere.
-			if (editing && !changed) return;
-			if (changed) editing = false;
+			// Don't take a field away from the learner while they type in it.
+			if (!changed || isEditing(root)) return;
 			render();
 		} catch (error) {
 			if (tool.signal.aborted) return;

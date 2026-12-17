@@ -47,10 +47,12 @@ export function entryOperations(store: Store, notify: () => void) {
 
 		"dismiss-proposal": input => move(entryOf(store, input.id, "pending"), "dismissed"),
 
-		/** Changing the text drops a suggested rewrite: it was written from the old text, and
-		 * accepting it would replace the learner's edit. */
+		/** Edits a saved entry, or a proposal or imported draft before it is saved, so edits made
+		 * in place keep while the learner decides. Changing the text drops a suggested rewrite:
+		 * it was written from the old text, and accepting it would replace the learner's edit. */
 		"update-entry": input => {
-			const entry = entryOf(store, input.id, "saved");
+			const entry = entryOf(store, input.id);
+			if (entry.status !== "saved" && entry.status !== "pending") throw new Error(`That entry is already ${entry.status}.`);
 			const fields = mergeFields(pickFields(entry), input.edits);
 			const textChanged = REWRITE_KEYS.some(key => fields[key] !== entry[key]);
 			const next = store.change(state => {
