@@ -3,7 +3,7 @@
   "id": "mistracker",
   "name": "Mistracker",
   "icon": "chart-no-axes-column",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "minAppVersion": "0.6.0",
   "description": "The practice agent proposes meaningful thinking gaps as mistake entries; you confirm them and browse them by subject.",
   "main": "main.js",
