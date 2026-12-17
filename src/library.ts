@@ -1,7 +1,8 @@
 /** Library view: saved entries grouped by subject, with in-place Undo for deletions. */
 import type { PluginFrontendContext } from "learnharness-plugin-api";
-import { FIELD_LIMITS, pickFields, type Entry, type OperationOutput } from "./contract.ts";
-import { causeChip, createEntryForm, el } from "./form.ts";
+import { type Entry, type EntryFields, FIELD_LIMITS, type OperationOutput } from "./contract.ts";
+import { causeChip, el } from "./form.ts";
+import { type CommitField, isEditing, isMenuOpen, liveCause, liveSubject, liveText } from "./live-field.ts";
 import { mountJobLine } from "./job-line.ts";
 import { hasNewReviewItems, readClosedSubjects, readReviewOpen, writeClosedSubjects, writeReviewOpen } from "./review-fold.ts";
 import { createReviewSection, outdatedText } from "./review.ts";
@@ -146,41 +147,6 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 			writeReviewOpen(storage, open);
 		},
 	});
-
-	const openEditor = (entry: Entry) => {
-		const handle = ctx.ui.openDialog(
-			{
-				title: `Edit ${entry.concept}`,
-				content: (body, dialogSignal) => {
-					const box = el(doc, "div", "mt-root mt-dialog");
-					box.append(el(doc, "h2", "mt-dialog-title", "Edit mistake"));
-					const form = createEntryForm(doc, pickFields(entry), data?.subjects ?? []);
-					const error = el(doc, "p", "mt-error");
-					const actions = el(doc, "div", "mt-actions");
-					box.append(form.element, error, actions);
-					body.append(box);
-					button(ctx, actions, dialogSignal, {
-						label: "Save",
-						onClick: async () => {
-							try {
-								await runAction(async () => {
-									await call(ctx, "update-entry", { id: entry.id, edits: form.read() });
-									handle.dispose();
-									reload();
-								});
-							} catch (failure) {
-								error.textContent = errorText(failure);
-							}
-						},
-					});
-					button(ctx, actions, dialogSignal, { label: "Cancel", variant: "ghost", onClick: () => handle.dispose() });
-					form.focus();
-					return () => box.remove();
-				},
-			},
-			{ signal },
-		);
-	};
 
 	/** Rename a subject; typing an existing subject's name merges the two groups. */
 	const openRenameSubject = (subject: string) => {
@@ -341,25 +307,55 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		row.replaceChildren(td);
 	};
 
-	const populateSavedRow = (row: HTMLTableRowElement, getEntry: () => Entry, rowSignal: AbortSignal) => {
+	/** The one row whose pencil is on. Pressing or focusing anywhere outside it, Escape, or
+	 * another row's pencil turns it off, so it never stays lit on a row you left. */
+	let editingRow: HTMLTableRowElement | undefined;
+	const setEditingRow = (row: HTMLTableRowElement | undefined) => {
+		if (editingRow === row) return;
+		editingRow?.classList.remove("mt-row-editing");
+		editingRow = row;
+		row?.classList.add("mt-row-editing");
+	};
+	const leaveRow = (event: Event) => {
+		if (!editingRow || isMenuOpen()) return;
+		if (!editingRow.isConnected || !editingRow.contains(event.target as Node)) setEditingRow(undefined);
+	};
+	doc.addEventListener("pointerdown", leaveRow, { capture: true, signal });
+	doc.addEventListener("focusin", leaveRow, { signal });
+	doc.addEventListener(
+		"keydown",
+		event => {
+			// Escape inside a field only closes the field; a second Escape turns the pencil off.
+			if (event.key === "Escape" && editingRow && !isEditing(editingRow) && !isMenuOpen()) setEditingRow(undefined);
+		},
+		{ signal },
+	);
+
+	/** Every field edits in place and saves when focus leaves it. The pencil shows which parts
+	 * can change and adds the subject, which is otherwise the group heading. */
+	const populateSavedRow = (row: HTMLTableRowElement, getEntry: () => Entry, setEntry: (entry: Entry) => void, rowSignal: AbortSignal) => {
 		const entry = getEntry();
 		row.className = "mt-row";
+		const commit: CommitField = (key, value) =>
+			runAction(async () => {
+				const result = await call(ctx, "update-entry", { id: getEntry().id, edits: { [key]: value } as Partial<EntryFields> });
+				// Keep this row on screen when the reload arrives; a new subject moves it to another group.
+				if (result.entry.subject === getEntry().subject) setEntry(result.entry);
+				reload();
+			});
+		const live = (key: "concept" | "whyHappened" | "howToAvoid", className: string) =>
+			liveText(ctx, doc, { key, value: entry[key], className, commit, signal: rowSignal }).element;
 		const concept = cell("Concept", "mt-col-concept");
-		const conceptText = el(doc, "div", "mt-concept");
-		concept.append(conceptText, causeChip(doc, entry.cause));
-		ctx.ui.mountMarkdown(conceptText, { text: entry.concept }, { signal: rowSignal });
+		const subject = el(doc, "div", "mt-row-subject");
+		subject.append(liveSubject(ctx, doc, entry.subject, data?.subjects ?? [], commit, rowSignal));
+		concept.append(subject, live("concept", "mt-concept"), liveCause(ctx, doc, entry.cause, commit, rowSignal));
 		const problem = cell("Problem", "mt-col-problem");
 		if (entry.problemStatement) mountClampedProblem(problem, entry.problemStatement, rowSignal);
 		else problem.append(el(doc, "span", "mt-muted", "—"));
-		const markdownCell = (label: string, className: string, text: string) => {
-			const td = cell(label, className);
-			const box = el(doc, "div", "mt-text");
-			td.append(box);
-			ctx.ui.mountMarkdown(box, { text }, { signal: rowSignal });
-			return td;
-		};
-		const why = markdownCell("Why it happened", "mt-col-why", entry.whyHappened);
-		const avoid = markdownCell("How to avoid", "mt-col-avoid", entry.howToAvoid);
+		const why = cell("Why it happened", "mt-col-why");
+		why.append(live("whyHappened", "mt-text"));
+		const avoid = cell("How to avoid", "mt-col-avoid");
+		avoid.append(live("howToAvoid", "mt-text"));
 		const actions = cell("", "mt-col-actions");
 		const icons = el(doc, "div", "mt-icon-actions");
 		actions.append(icons);
@@ -379,8 +375,8 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 			iconOnly: true,
 			size: "icon-sm",
 			variant: "ghost",
-			title: "Edit",
-			onClick: () => openEditor(getEntry()),
+			title: "Edit: click any text in the row to change it",
+			onClick: () => setEditingRow(editingRow === row ? undefined : row),
 		});
 		button(ctx, icons, rowSignal, {
 			label: "Delete",
@@ -434,7 +430,15 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		row.hydrated = true;
 		unobserveRow(row);
 		if (row.entry.status === "deleted") populateDeletedRow(row.element, () => row.entry, row.scope.signal);
-		else populateSavedRow(row.element, () => row.entry, row.scope.signal);
+		else
+			populateSavedRow(
+				row.element,
+				() => row.entry,
+				next => {
+					row.entry = next;
+				},
+				row.scope.signal,
+			);
 	};
 
 	const disposeRow = (row: RenderedRow) => {
@@ -548,6 +552,14 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 			const withinInitialWindow = match && entry.status !== "deleted" && opts.syncBudget.remaining > 0;
 			if (withinInitialWindow) opts.syncBudget.remaining--;
 			const existing = rowsById.get(entry.id);
+			// A row the learner is typing in stays as it is; its fields save themselves.
+			if (existing?.hydrated && existing.entry.status === entry.status && existing.entry.subject === entry.subject && isEditing(existing.element)) {
+				existing.element.hidden = !match;
+				rows.push(existing);
+				pendingObserve.push(existing);
+				usedRowIds?.add(entry.id);
+				continue;
+			}
 			if (existing && existing.entry.updatedAt === entry.updatedAt && existing.entry.status === entry.status && existing.entry.subject === entry.subject) {
 				existing.entry = entry;
 				existing.element.hidden = !match;

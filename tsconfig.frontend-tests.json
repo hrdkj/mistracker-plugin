@@ -5,5 +5,5 @@
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["node"]
   },
-  "include": ["tests/button.test.ts", "tests/frontend-text.test.ts", "tests/library.test.ts"]
+  "include": ["tests/button.test.ts", "tests/live-field.test.ts", "tests/frontend-text.test.ts", "tests/library.test.ts"]
 }

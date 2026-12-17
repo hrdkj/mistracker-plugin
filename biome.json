@@ -70,6 +70,7 @@
         "src/settings.ts",
         "src/job-line.ts",
         "src/form.ts",
+        "src/live-field.ts",
         "src/ui-common.ts",
         "src/search.ts",
         "src/contract.ts",

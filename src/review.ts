@@ -1,8 +1,10 @@
-/** Library section for entries waiting on the learner: imported drafts (Save, Edit,
- * Dismiss) and suggested rewrites of saved entries (Accept, Edit, Keep current). */
+/** Library section for entries waiting on the learner: imported drafts (edit in place, then
+ * Save or Dismiss) and suggested rewrites of saved entries (edit the suggestion in place, then
+ * Accept or Keep current). */
 import type { PluginFrontendContext } from "learnharness-plugin-api";
 import { pickFields, type Entry, type EntryFields, type EntryOperation, type OperationInput } from "./contract.ts";
-import { createEntryForm, el, renderFields } from "./form.ts";
+import { el, renderFields } from "./form.ts";
+import { type CommitField, isEditing, liveFields, saveAfterEdits } from "./live-field.ts";
 import { button, call, childScope, errorText, formatDate, plural, reconcileChildren } from "./ui-common.ts";
 
 export interface ReviewOptions {
@@ -10,7 +12,7 @@ export interface ReviewOptions {
 	subjects: string[];
 	/** Imported drafts dismissed while the library is open; shown with Undo. */
 	dismissed: Map<string, Entry>;
-	/** The library view's signal; edit dialogs outlive a single render. */
+	/** The library view's signal. */
 	viewSignal: AbortSignal;
 	/** Reload the library after a change. */
 	reload: () => void;
@@ -72,43 +74,7 @@ export function createReviewSection(ctx: PluginFrontendContext, doc: Document, s
 	const isDismissed = (entry: Entry) => currentOptions.dismissed.has(entry.id) && entry.status === "dismissed";
 	const runMutation = <T>(work: () => Promise<T>) => (currentOptions.runAction ? currentOptions.runAction(work) : work());
 
-	/** Edit in a dialog, so progress refreshes of the library do not reset what is typed. */
-	const openEditor = (entry: Entry, isRewrite: boolean) => {
-		const handle = ctx.ui.openDialog(
-			{
-				title: isRewrite ? "Edit rewrite" : "Edit imported mistake",
-				content: (dialogBody, dialogSignal) => {
-					const box = el(doc, "div", "mt-root mt-dialog");
-					box.append(el(doc, "h2", "mt-dialog-title", isRewrite ? "Edit rewrite" : "Edit imported mistake"));
-					const form = createEntryForm(doc, isRewrite ? rewriteFields(entry) : pickFields(entry), currentOptions.subjects);
-					const error = el(doc, "p", "mt-error");
-					const actions = el(doc, "div", "mt-actions");
-					box.append(form.element, error, actions);
-					dialogBody.append(box);
-					button(ctx, actions, dialogSignal, {
-						label: "Save",
-						onClick: async () => {
-							try {
-								await runMutation(async () => {
-									await call(ctx, isRewrite ? "accept-rewrite" : "save-proposal", { id: entry.id, edits: form.read() });
-									handle.dispose();
-									currentOptions.reload();
-								});
-							} catch (failure) {
-								error.textContent = errorText(failure);
-							}
-						},
-					});
-					button(ctx, actions, dialogSignal, { label: "Cancel", variant: "ghost", onClick: () => handle.dispose() });
-					form.focus();
-					return () => box.remove();
-				},
-			},
-			{ signal: currentOptions.viewSignal },
-		);
-	};
-
-	const renderItem = (getEntry: () => Entry, itemSignal: AbortSignal): HTMLElement => {
+	const renderItem = (getEntry: () => Entry, setEntry: (entry: Entry) => void, itemSignal: AbortSignal): HTMLElement => {
 		const entry = getEntry();
 		const markdown = (container: HTMLElement, text: string) => {
 			ctx.ui.mountMarkdown(container, { text }, { signal: itemSignal });
@@ -153,43 +119,55 @@ export function createReviewSection(ctx: PluginFrontendContext, doc: Document, s
 		card.append(head);
 
 		if (isRewrite) {
+			/** Changes to the suggestion stay here until Accept, which applies them with it. */
+			const edits: Partial<EntryFields> = {};
 			const compare = el(doc, "div", "mt-compare");
-			for (const [label, fields] of [
-				["Current", pickFields(entry)],
-				["Suggested", rewriteFields(entry)],
-			] as const) {
-				const column = el(doc, "div", "mt-compare-column");
-				column.append(el(doc, "div", "mt-field-label", label), renderFields(doc, fields, markdown));
-				compare.append(column);
-			}
-			card.append(compare);
-		} else {
-			card.append(renderFields(doc, entry, markdown));
-			if (entry.problemStatement.trim()) {
-				const problem = el(doc, "details", "mt-review-problem");
-				const problemBody = el(doc, "div", "mt-problem");
-				problem.append(el(doc, "summary", "mt-rules-summary", "Problem"), problemBody);
-				markdown(problemBody, entry.problemStatement);
-				card.append(problem);
-			}
+			const current = el(doc, "div", "mt-compare-column");
+			current.append(el(doc, "div", "mt-field-label", "Current"), renderFields(doc, pickFields(entry), markdown));
+			const suggested = el(doc, "div", "mt-compare-column");
+			const commit: CommitField = (key, value) => {
+				edits[key] = value;
+			};
+			suggested.append(
+				el(doc, "div", "mt-field-label", "Suggested · click to change"),
+				liveFields(ctx, doc, rewriteFields(entry), { subjects: currentOptions.subjects, commit, signal: itemSignal }),
+			);
+			compare.append(current, suggested);
+			card.append(compare, error);
+			const actions = el(doc, "div", "mt-actions");
+			card.append(actions);
+			button(ctx, actions, itemSignal, {
+				label: "Accept",
+				onClick: () => saveAfterEdits(() => run("accept-rewrite", { id: getEntry().id, ...(Object.keys(edits).length ? { edits } : {}) })),
+			});
+			button(ctx, actions, itemSignal, { label: "Keep current", variant: "ghost", onClick: () => run("dismiss-rewrite", { id: getEntry().id }) });
+			return card;
+		}
+
+		/** Saves each change on the draft as it is made, so it keeps if the library reloads. */
+		const commit: CommitField = (key, value) =>
+			runMutation(async () => {
+				const result = await call(ctx, "update-entry", { id: getEntry().id, edits: { [key]: value } as Partial<EntryFields> });
+				setEntry(result.entry);
+			});
+		card.append(el(doc, "p", "mt-muted mt-edit-hint", "Click any part to change it. Your changes save as you go."));
+		card.append(liveFields(ctx, doc, entry, { subjects: currentOptions.subjects, commit, signal: itemSignal }));
+		if (entry.problemStatement.trim()) {
+			const problem = el(doc, "details", "mt-review-problem");
+			const problemBody = el(doc, "div", "mt-problem");
+			problem.append(el(doc, "summary", "mt-rules-summary", "Problem"), problemBody);
+			markdown(problemBody, entry.problemStatement);
+			card.append(problem);
 		}
 		card.append(error);
 		const actions = el(doc, "div", "mt-actions");
 		card.append(actions);
-		const edit = () => openEditor(getEntry(), isRewrite);
-		if (isRewrite) {
-			button(ctx, actions, itemSignal, { label: "Accept", onClick: () => run("accept-rewrite", { id: getEntry().id }) });
-			button(ctx, actions, itemSignal, { label: "Edit", variant: "outline", onClick: edit });
-			button(ctx, actions, itemSignal, { label: "Keep current", variant: "ghost", onClick: () => run("dismiss-rewrite", { id: getEntry().id }) });
-		} else {
-			button(ctx, actions, itemSignal, { label: "Save", onClick: () => run("save-proposal", { id: getEntry().id }) });
-			button(ctx, actions, itemSignal, { label: "Edit", variant: "outline", onClick: edit });
-			button(ctx, actions, itemSignal, {
-				label: "Dismiss",
-				variant: "ghost",
-				onClick: () => run("dismiss-proposal", { id: getEntry().id }, dismissed => currentOptions.dismissed.set(dismissed.id, dismissed)),
-			});
-		}
+		button(ctx, actions, itemSignal, { label: "Save", onClick: () => saveAfterEdits(() => run("save-proposal", { id: getEntry().id })) });
+		button(ctx, actions, itemSignal, {
+			label: "Dismiss",
+			variant: "ghost",
+			onClick: () => run("dismiss-proposal", { id: getEntry().id }, dismissed => currentOptions.dismissed.set(dismissed.id, dismissed)),
+		});
 		return card;
 	};
 
@@ -205,6 +183,11 @@ export function createReviewSection(ctx: PluginFrontendContext, doc: Document, s
 			usedIds.add(entry.id);
 			const dismissed = isDismissed(entry);
 			const existing = renderedItems.get(entry.id);
+			// A card the learner is typing in stays as it is; its fields save themselves.
+			if (existing && !dismissed && isEditing(existing.element)) {
+				desired.push(existing.element);
+				continue;
+			}
 			if (
 				existing &&
 				existing.dismissed === dismissed &&
@@ -222,7 +205,13 @@ export function createReviewSection(ctx: PluginFrontendContext, doc: Document, s
 			}
 			const itemScope = childScope(bodyScope.signal);
 			const item: RenderedReviewItem = { entry, dismissed, scope: itemScope, element: null! };
-			item.element = renderItem(() => item.entry, itemScope.signal);
+			item.element = renderItem(
+				() => item.entry,
+				next => {
+					item.entry = next;
+				},
+				itemScope.signal,
+			);
 			renderedItems.set(entry.id, item);
 			desired.push(item.element);
 		}

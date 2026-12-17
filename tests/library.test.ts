@@ -280,6 +280,12 @@ class FakeDocument {
 	createElement(tag: string): FakeElement {
 		return new FakeElement(this, tag);
 	}
+
+	/** Document-level listeners (the row pencil's click-away); tests don't dispatch them. */
+	documentListeners: { type: string; listener: unknown }[] = [];
+	addEventListener(type: string, listener: unknown) {
+		this.documentListeners.push({ type, listener });
+	}
 }
 
 function makeEntry(overrides: Partial<Entry> = {}): Entry {
