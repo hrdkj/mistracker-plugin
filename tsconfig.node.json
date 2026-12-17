@@ -26,5 +26,5 @@
     "tests/**/*.ts",
     "scripts/**/*.mjs"
   ],
-  "exclude": ["tests/button.test.ts", "tests/frontend-text.test.ts"]
+  "exclude": ["tests/button.test.ts", "tests/frontend-text.test.ts", "tests/library.test.ts"]
 }
