@@ -5,13 +5,16 @@ A mistake tracker that fills itself while you practice.
 When the LearnHarness **practice agent** concludes a problem where your answer exposed
 a real gap in your thinking, it drafts one mistake entry: what concept you missed, *why*
 it happened and *how to avoid it* next time. You change it right on the card if you
-want, then **Save** or **Dismiss** it in the session. Saved entries live in a **Mistracker** view, grouped by subject,
-in a table built for a quick review before an exam. A search box finds entries by every
-word you type, in any order, across all of their text.
+want, then **Save** or **Dismiss** it in the session. Saved entries live in a **Mistracker**
+view, with a box for each subject. Open a box to see that subject's table, built for a quick
+review before an exam. A search box finds entries by every word you type, in any order,
+across all of their text.
 
 ![A proposed mistake entry in a practice session](docs/card.png)
 
-![The Mistracker library, grouped by subject](docs/library.png)
+![The Mistracker library, with a box for each subject](docs/subjects.png)
+
+![One subject's mistakes in the library](docs/library.png)
 
 ## What gets proposed (and what doesn't)
 
@@ -47,10 +50,17 @@ Each entry has:
 - The problem statement and a link back to the session. Long problems are clipped to
   about six lines in the library, with a **Show more** toggle
 
+Each subject box shows the subject's first letter on its own colour. Click a box to open that subject, and **All subjects** to go back. A search
+looks through every subject, wherever you start it. With only one subject, or fewer than
+eight saved mistakes, the library skips the boxes and shows the tables.
+
+To see every subject's table on one page, click **Show list**; **Show boxes** brings the
+boxes back, and your browser remembers which you chose. In the list, click a subject's
+header to fold it away, or use **Expand all** and **Collapse all**. Your browser remembers
+which subjects you folded, and a search still shows matches inside them.
+
 To fix or merge subjects (say, "ML" and "Machine Learning"), click the pencil on a
-subject's header in the library and rename it. Renaming it to an existing subject merges
-the two. Click a subject's header to fold it away; your browser remembers which subjects you
-folded. A search still shows matches inside folded subjects.
+subject's header and rename it. Renaming it to an existing subject merges the two.
 
 ### Editing a mistake
 
