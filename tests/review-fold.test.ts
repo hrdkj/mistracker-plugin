@@ -2,11 +2,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
 	CLOSED_SUBJECTS_KEY,
+	LIBRARY_VIEW_KEY,
 	REVIEW_OPEN_KEY,
 	hasNewReviewItems,
 	readClosedSubjects,
+	readLibraryView,
 	readReviewOpen,
 	writeClosedSubjects,
+	writeLibraryView,
 	writeReviewOpen,
 	type FoldStorage,
 } from "../src/review-fold.ts";
@@ -65,6 +68,18 @@ test("collapsed subjects persist and ignore corrupt or failing storage", () => {
 	assert.deepEqual([...readClosedSubjects(broken)], []);
 	assert.doesNotThrow(() => writeClosedSubjects(broken, new Set(["Math"])));
 	assert.doesNotThrow(() => writeClosedSubjects(undefined, new Set(["Math"])));
+});
+
+test("the library starts on the boxes unless the list was chosen", () => {
+	const storage = memory();
+	assert.equal(readLibraryView(storage), "boxes");
+	writeLibraryView(storage, "list");
+	assert.equal(storage.data.get(LIBRARY_VIEW_KEY), "list");
+	assert.equal(readLibraryView(storage), "list");
+	storage.setItem(LIBRARY_VIEW_KEY, "grid");
+	assert.equal(readLibraryView(storage), "boxes");
+	assert.equal(readLibraryView(broken), "boxes");
+	assert.doesNotThrow(() => writeLibraryView(broken, "list"));
 });
 
 test("new review items are those missing from the snapshot", () => {

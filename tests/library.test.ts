@@ -4,7 +4,7 @@ import type { PluginButtonProps, PluginFrontendContext, PluginMarkdownProps, Plu
 import type { Entry, JobStatus, OperationName } from "../src/contract.ts";
 import { mountLibrary } from "../src/library.ts";
 import { renderReview } from "../src/review.ts";
-import { CLOSED_SUBJECTS_KEY, REVIEW_OPEN_KEY } from "../src/review-fold.ts";
+import { CLOSED_SUBJECTS_KEY, LIBRARY_VIEW_KEY, REVIEW_OPEN_KEY } from "../src/review-fold.ts";
 import { refreshers } from "../src/ui-common.ts";
 
 class FakeClassList {
@@ -288,6 +288,9 @@ class FakeDocument {
 	}
 }
 
+/** Buttons the library mounts once for its toolbar, whatever it shows. */
+const TOOLBAR_LABELS = new Set(["All subjects", "Show list", "Show boxes", "Expand all", "Collapse all"]);
+
 function makeEntry(overrides: Partial<Entry> = {}): Entry {
 	const id = overrides.id ?? "e1";
 	return {
@@ -316,6 +319,7 @@ function createHarness(
 		job?: JobStatus | null;
 		reviewOpen?: boolean;
 		closedSubjects?: string[];
+		libraryView?: string;
 		intersectionObserver?: boolean;
 		longProblemIds?: string[];
 		onCall?: (name: OperationName, input: any) => any;
@@ -324,6 +328,7 @@ function createHarness(
 	const doc = new FakeDocument({ intersectionObserver: options.intersectionObserver });
 	if (options.reviewOpen) doc.storage.set(REVIEW_OPEN_KEY, "1");
 	if (options.closedSubjects?.length) doc.storage.set(CLOSED_SUBJECTS_KEY, JSON.stringify(options.closedSubjects));
+	if (options.libraryView) doc.storage.set(LIBRARY_VIEW_KEY, options.libraryView);
 	const rootContainer = doc.createElement("div");
 	doc.body.append(rootContainer);
 
@@ -591,9 +596,10 @@ test("folded review section renders body items only when opened and preserves to
 	assert.equal(body.hidden, true);
 	assert.equal(body.children.length, 0);
 	assert.equal(h.counts.markdownMounts.length, 0);
-	// Only the empty-library "Import from practice sessions" button is mounted; zero review buttons.
+	// Only the library toolbar and the empty-library "Import from practice sessions" button are mounted; zero review buttons.
+	const initialButtons = h.counts.buttonMounts.length;
 	assert.deepEqual(
-		h.counts.buttonMounts.map(b => b.label),
+		h.counts.buttonMounts.map(b => b.label).filter(label => !TOOLBAR_LABELS.has(label)),
 		["Import from practice sessions"],
 	);
 
@@ -606,7 +612,7 @@ test("folded review section renders body items only when opened and preserves to
 	assert.equal(toggle.textContent.includes("To review (3)"), true);
 	assert.equal(body.children.length, 0);
 	assert.equal(h.counts.markdownMounts.length, 0);
-	assert.equal(h.counts.buttonMounts.length, 1);
+	assert.equal(h.counts.buttonMounts.length, initialButtons);
 	assert.equal(h.doc.activeElement, toggle);
 
 	// Open the review section: now the 3 cards render.
@@ -929,5 +935,169 @@ test("falls back to batched hydration when IntersectionObserver is unavailable",
 	assert.equal(rows.filter(r => r.classList.contains("mt-row-placeholder")).length, 0);
 	assert.equal(h.counts.markdownMounts.length, 96);
 
+	h.cleanup();
+});
+
+function boxesHarness(options: { stored?: string } = {}) {
+	const recent = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+	const entries = ["Physics", "Chemistry", "Maths"].flatMap((subject, s) =>
+		[0, 1, 2].map(i =>
+			makeEntry({
+				id: `${subject}-${i}`,
+				subject,
+				concept: `${subject} concept ${i}`,
+				createdAt: subject === "Physics" && i === 0 ? recent : `2026-03-0${s + 1}T1${i}:00:00.000Z`,
+			}),
+		),
+	);
+	const h = createHarness({ entries, libraryView: options.stored });
+	const q = {
+		boxes: () => h.rootContainer.find(el => el.classList.contains("mt-subject-boxes"))!,
+		box: (subject: string) =>
+			h.rootContainer
+				.findAll(el => el.classList.contains("mt-subject-box"))
+				.find(box => box.find(el => el.classList.contains("mt-subject-box-name"))?.textContent === subject)!,
+		group: (subject: string) =>
+			h.rootContainer
+				.findAll(el => el.classList.contains("mt-group"))
+				.find(group => group.find(el => el.classList.contains("mt-group-name"))?.textContent === subject)!,
+		rows: (subject: string) => q.group(subject).find(el => el.tagName === "tbody")!.children.length,
+		button: (label: string) => h.rootContainer.findAll(el => el.tagName === "button").find(b => b.textContent === label)!,
+		/** The toolbar item that holds a host button: button → slot → item. */
+		shown: (label: string) => !q.button(label).parentNode!.parentNode!.hidden,
+	};
+	return { h, q };
+}
+
+test("subject boxes open one subject at a time and park every table until then", async () => {
+	const { h, q } = boxesHarness();
+	await h.flush();
+
+	assert.equal(q.boxes().hidden, false);
+	assert.deepEqual(
+		q.boxes().children.map(box => box.find(el => el.classList.contains("mt-subject-box-name"))!.textContent),
+		["Chemistry", "Maths", "Physics"],
+	);
+	assert.equal(q.box("Physics").find(el => el.classList.contains("mt-subject-box-meta"))!.textContent, "3 mistakes1 new this week");
+	assert.equal(q.box("Maths").find(el => el.classList.contains("mt-subject-box-recent"))!.hidden, true);
+	for (const subject of ["Physics", "Chemistry", "Maths"]) {
+		assert.equal(q.group(subject).hidden, true);
+		assert.equal(q.rows(subject), 0);
+	}
+	assert.equal(h.counts.markdownMounts.length, 0);
+	assert.equal(q.shown("Show list"), true);
+	assert.equal(q.shown("All subjects"), false);
+	assert.equal(q.shown("Expand all"), false);
+
+	// Open Physics: only its table shows, open, with focus on its header.
+	q.box("Physics").click();
+	assert.equal(q.boxes().hidden, true);
+	assert.equal(q.group("Physics").hidden, false);
+	assert.equal(q.group("Physics").open, true);
+	assert.equal(q.rows("Physics"), 3);
+	assert.equal(q.group("Chemistry").hidden, true);
+	assert.equal(q.rows("Chemistry"), 0);
+	assert.equal(
+		h.doc.activeElement,
+		q.group("Physics").find(el => el.tagName === "summary"),
+	);
+	assert.equal(q.shown("All subjects"), true);
+	assert.equal(q.shown("Show list"), false);
+
+	// A live refresh keeps the subject open.
+	h.emitChanged();
+	await h.flush();
+	assert.equal(q.group("Physics").hidden, false);
+	assert.equal(q.boxes().hidden, true);
+
+	// Back to the boxes: the table unmounts, focus returns to its box, and no fold choice is stored.
+	const physicsSignals = h.counts.markdownMounts.map(m => m.signal);
+	q.button("All subjects").click();
+	assert.equal(q.boxes().hidden, false);
+	assert.equal(q.group("Physics").hidden, true);
+	assert.equal(q.rows("Physics"), 0);
+	assert.equal(
+		physicsSignals.every(s => s.aborted),
+		true,
+	);
+	assert.equal(h.doc.activeElement, q.box("Physics"));
+	assert.equal(h.doc.storage.has(CLOSED_SUBJECTS_KEY), false);
+
+	h.cleanup();
+});
+
+test("search from the boxes lists matches in every subject, and clearing it returns to the boxes", async () => {
+	const { h, q } = boxesHarness();
+	await h.flush();
+
+	const search = h.rootContainer.find(el => el.classList.contains("mt-search"))!;
+	search.value = "concept 2";
+	search.dispatch("input");
+	assert.equal(q.boxes().hidden, true);
+	for (const subject of ["Physics", "Chemistry", "Maths"]) {
+		assert.equal(q.group(subject).hidden, false);
+		assert.equal(
+			q
+				.group(subject)
+				.find(el => el.tagName === "tbody")!
+				.children.filter(row => !row.hidden).length,
+			1,
+		);
+	}
+	assert.equal(q.shown("Show list"), false);
+
+	search.dispatch("keydown", { key: "Escape" });
+	assert.equal(q.boxes().hidden, false);
+	assert.equal(q.group("Physics").hidden, true);
+	assert.equal(q.rows("Physics"), 0);
+
+	h.cleanup();
+});
+
+test("the list view is remembered, and Expand all and Collapse all fold every subject", async () => {
+	const { h, q } = boxesHarness();
+	await h.flush();
+
+	q.button("Show list").click();
+	assert.equal(h.doc.storage.get(LIBRARY_VIEW_KEY), "list");
+	assert.equal(q.boxes().hidden, true);
+	assert.equal(q.group("Physics").hidden, false);
+	assert.equal(q.rows("Physics"), 3);
+	assert.equal(q.shown("Show boxes"), true);
+	assert.equal(q.shown("Expand all"), true);
+
+	q.button("Collapse all").click();
+	assert.deepEqual(JSON.parse(h.doc.storage.get(CLOSED_SUBJECTS_KEY)!).sort(), ["Chemistry", "Maths", "Physics"]);
+	assert.equal(q.group("Physics").open, false);
+	assert.equal(q.rows("Physics"), 0);
+
+	q.button("Expand all").click();
+	assert.deepEqual(JSON.parse(h.doc.storage.get(CLOSED_SUBJECTS_KEY)!), []);
+	assert.equal(q.group("Maths").open, true);
+	assert.equal(q.rows("Maths"), 3);
+
+	q.button("Show boxes").click();
+	assert.equal(h.doc.storage.get(LIBRARY_VIEW_KEY), "boxes");
+	assert.equal(q.boxes().hidden, false);
+	h.cleanup();
+
+	// A new view starts on the list the learner chose last.
+	const second = boxesHarness({ stored: "list" });
+	await second.h.flush();
+	assert.equal(second.q.boxes().hidden, true);
+	assert.equal(second.q.group("Chemistry").hidden, false);
+	second.h.cleanup();
+});
+
+test("a small library skips the boxes and shows its tables", async () => {
+	const entries = [makeEntry({ id: "p1", subject: "Physics" }), makeEntry({ id: "c1", subject: "Chemistry" }), makeEntry({ id: "c2", subject: "Chemistry" })];
+	const h = createHarness({ entries });
+	await h.flush();
+	const boxes = h.rootContainer.find(el => el.classList.contains("mt-subject-boxes"))!;
+	assert.equal(boxes.hidden, true);
+	const toolbar = h.rootContainer.find(el => el.classList.contains("mt-library-toolbar"))!;
+	const showBoxes = h.rootContainer.findAll(el => el.tagName === "button").find(b => b.textContent === "Show boxes")!;
+	assert.equal(showBoxes.parentNode!.parentNode!.hidden, true);
+	assert.equal(toolbar.hidden, false, "Expand all and Collapse all stay for two subjects");
 	h.cleanup();
 });

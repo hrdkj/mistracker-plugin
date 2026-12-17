@@ -1,12 +1,22 @@
-/** Library view: saved entries grouped by subject, with in-place Undo for deletions. */
+/** Library view: saved entries grouped by subject, as one box per subject or every table on one
+ * page, with in-place Undo for deletions. */
 import type { PluginFrontendContext } from "learnharness-plugin-api";
 import { type Entry, type EntryFields, FIELD_LIMITS, type OperationOutput } from "./contract.ts";
 import { causeChip, el } from "./form.ts";
 import { type CommitField, isEditing, isMenuOpen, liveCause, liveSubject, liveText } from "./live-field.ts";
 import { mountJobLine } from "./job-line.ts";
-import { hasNewReviewItems, readClosedSubjects, readReviewOpen, writeClosedSubjects, writeReviewOpen } from "./review-fold.ts";
+import {
+	hasNewReviewItems,
+	readClosedSubjects,
+	readLibraryView,
+	readReviewOpen,
+	writeClosedSubjects,
+	writeLibraryView,
+	writeReviewOpen,
+} from "./review-fold.ts";
 import { createReviewSection, outdatedText } from "./review.ts";
 import { entryMatches, searchTerms } from "./search.ts";
+import { subjectLook } from "./subject-icons.ts";
 import { button, call, childScope, errorText, plural, reconcileChildren, subscribeRefresh } from "./ui-common.ts";
 
 const svg = (paths: string) =>
@@ -14,6 +24,17 @@ const svg = (paths: string) =>
 const ICON_OPEN = svg('<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>');
 const ICON_EDIT = svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>');
 const ICON_DELETE = svg('<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/>');
+const ICON_BACK = svg('<path d="m15 18-6-6 6-6"/>');
+const ICON_BOXES = svg(
+	'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+);
+const ICON_LIST = svg('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>');
+
+/** With fewer saved entries than this, or a single subject, boxes only add a click before the
+ * table, so the library shows the list instead. */
+const BOXES_MIN_ENTRIES = 8;
+/** A subject box counts entries saved within this many days as new. */
+const RECENT_DAYS = 7;
 
 /** Matches the max-height of `.mt-clamp.mt-clamped` in styles.css (about 6 lines). */
 const PROBLEM_CLAMP_PX = 150;
@@ -34,6 +55,7 @@ interface RenderedRow {
 interface RenderedGroup {
 	subject: string;
 	element: HTMLDetailsElement;
+	summary: HTMLElement;
 	count: HTMLElement;
 	summaryActions: HTMLElement;
 	tbody: HTMLTableSectionElement;
@@ -48,6 +70,15 @@ interface RenderedGroup {
 interface RenderedLibrary {
 	groups: RenderedGroup[];
 	noMatch: HTMLElement;
+	/** Subjects with a box, i.e. at least one saved entry. */
+	boxCount: number;
+}
+
+interface SubjectBox {
+	element: HTMLButtonElement;
+	count: HTMLElement;
+	recent: HTMLElement;
+	scope: AbortController;
 }
 
 export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement, viewSignal: AbortSignal): () => void {
@@ -95,6 +126,9 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		},
 	});
 	const closedSubjects = readClosedSubjects(storage);
+	let view = readLibraryView(storage);
+	/** The subject opened from its box. Not stored: the library opens on the boxes again. */
+	let selectedSubject: string | undefined;
 	let rendered: RenderedLibrary | undefined;
 	let data: LibraryData | undefined;
 	let message = "";
@@ -114,6 +148,14 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 	let noticeState: { outdated: number; element: HTMLElement; scope: AbortController } | undefined;
 	const groupsBySubject = new Map<string, RenderedGroup>();
 	const rowsById = new Map<string, RenderedRow>();
+	const boxesBySubject = new Map<string, SubjectBox>();
+	const boxesEl = el(doc, "div", "mt-subject-boxes");
+	const toolbar = el(doc, "div", "mt-library-toolbar");
+	const backSlot = el(doc, "span", "mt-toolbar-item");
+	const showListSlot = el(doc, "span", "mt-toolbar-item");
+	const showBoxesSlot = el(doc, "span", "mt-toolbar-item");
+	const foldSlot = el(doc, "span", "mt-toolbar-item");
+	toolbar.append(backSlot, showListSlot, showBoxesSlot, foldSlot);
 
 	const reload = () => {
 		missedRefresh = false;
@@ -190,7 +232,8 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 					const submit = async () => {
 						try {
 							await runAction(async () => {
-								await call(ctx, "rename-subject", { from: subject, to: input.value });
+								const result = await call(ctx, "rename-subject", { from: subject, to: input.value });
+								if (selectedSubject === subject) selectedSubject = result.subject;
 								const target = input.value.trim();
 								if (closedSubjects.delete(subject)) {
 									if (!data?.subjects.includes(target) || closedSubjects.has(target)) closedSubjects.add(target);
@@ -594,6 +637,98 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		for (const row of pendingObserve) syncRowObservation(row);
 	};
 
+	/** The subject's first letter in a tinted square. */
+	const subjectMark = (subject: string, className: string) => {
+		const look = subjectLook(subject);
+		const mark = el(doc, "span", `mt-subject-mark mt-subject-monogram ${className}`, look.monogram);
+		mark.setAttribute("style", `--mt-subject-hue: ${look.hue}`);
+		mark.setAttribute("aria-hidden", "true");
+		return mark;
+	};
+
+	const openSubject = (subject: string) => {
+		selectedSubject = subject;
+		applyFilter();
+		groupsBySubject.get(subject)?.summary.focus();
+	};
+
+	const closeSubject = () => {
+		const subject = selectedSubject;
+		selectedSubject = undefined;
+		applyFilter();
+		if (!subject) return;
+		const box = boxesBySubject.get(subject);
+		if (box && !boxesEl.hidden) box.element.focus();
+		else groupsBySubject.get(subject)?.summary.focus();
+	};
+
+	const setView = (next: typeof view) => {
+		view = next;
+		writeLibraryView(storage, next);
+		applyFilter();
+	};
+
+	const setAllFolded = (folded: boolean) => {
+		if (!rendered) return;
+		for (const group of rendered.groups) {
+			if (folded) closedSubjects.add(group.subject);
+			else closedSubjects.delete(group.subject);
+		}
+		writeClosedSubjects(storage, closedSubjects);
+		applyFilter();
+	};
+
+	button(ctx, backSlot, signal, { label: "All subjects", icon: ICON_BACK, variant: "ghost", onClick: closeSubject });
+	button(ctx, showListSlot, signal, { label: "Show list", icon: ICON_LIST, variant: "ghost", onClick: () => setView("list") });
+	button(ctx, showBoxesSlot, signal, { label: "Show boxes", icon: ICON_BOXES, variant: "ghost", onClick: () => setView("boxes") });
+	button(ctx, foldSlot, signal, { label: "Expand all", variant: "ghost", onClick: () => setAllFolded(false) });
+	button(ctx, foldSlot, signal, { label: "Collapse all", variant: "ghost", onClick: () => setAllFolded(true) });
+
+	/** One box per subject with saved entries; boxes are reused so focus survives live refreshes. */
+	const syncBoxes = (bySubject: ReadonlyMap<string, Entry[]>, subjects: readonly string[]): number => {
+		const recentSince = Date.now() - RECENT_DAYS * 24 * 60 * 60 * 1000;
+		const desired: Element[] = [];
+		const used = new Set<string>();
+		for (const subject of subjects) {
+			const saved = (bySubject.get(subject) ?? []).filter(entry => entry.status === "saved");
+			if (!saved.length) continue;
+			used.add(subject);
+			let box = boxesBySubject.get(subject);
+			if (!box) {
+				const scope = childScope(signal);
+				const element = el(doc, "button", "mt-subject-box");
+				element.type = "button";
+				element.setAttribute("style", `--mt-subject-hue: ${subjectLook(subject).hue}`);
+				const meta = el(doc, "span", "mt-subject-box-meta");
+				const boxCount = el(doc, "span");
+				const recent = el(doc, "span", "mt-subject-box-recent");
+				meta.append(boxCount, recent);
+				element.append(
+					subjectMark(subject, "mt-subject-watermark"),
+					subjectMark(subject, "mt-subject-box-icon"),
+					el(doc, "span", "mt-subject-box-name", subject),
+					meta,
+				);
+				element.addEventListener("click", () => openSubject(subject), { signal: scope.signal });
+				box = { element, count: boxCount, recent, scope };
+				boxesBySubject.set(subject, box);
+			}
+			box.count.textContent = plural(saved.length, "mistake", "mistakes");
+			const recentCount = saved.filter(entry => Date.parse(entry.createdAt) >= recentSince).length;
+			box.recent.textContent = recentCount ? `${recentCount} new this week` : "";
+			box.recent.hidden = !recentCount;
+			desired.push(box.element);
+		}
+		for (const [subject, box] of boxesBySubject) {
+			if (used.has(subject)) continue;
+			box.scope.abort();
+			box.element.remove();
+			boxesBySubject.delete(subject);
+		}
+		reconcileChildren(boxesEl, desired);
+		return desired.length;
+	};
+
 	const clearGroups = () => {
 		for (const group of groupsBySubject.values()) {
 			clearGroupBody(group);
@@ -635,6 +770,7 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		const shown = [...data.entries, ...recentlyDeleted.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 		if (!shown.length) {
 			clearGroups();
+			syncBoxes(new Map(), []);
 			if (!emptyState) {
 				const scope = childScope(signal);
 				const text = el(
@@ -660,7 +796,10 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		}
 		const usedSubjects = new Set<string>();
 		const groups: RenderedLibrary["groups"] = [];
-		for (const subject of [...bySubject.keys()].sort((a, b) => a.localeCompare(b))) {
+		const subjects = [...bySubject.keys()].sort((a, b) => a.localeCompare(b));
+		const boxCount = syncBoxes(bySubject, subjects);
+		desired.push(toolbar, boxesEl);
+		for (const subject of subjects) {
 			usedSubjects.add(subject);
 			let group = groupsBySubject.get(subject);
 			if (!group) {
@@ -673,10 +812,21 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 				const summaryActions = el(doc, "span", "mt-group-actions");
 				// A click inside <summary> would also toggle the group.
 				summaryActions.addEventListener("click", event => event.preventDefault(), { signal: scope.signal });
-				summary.append(el(doc, "span", "mt-group-name", subject), groupCount, summaryActions);
+				summary.append(subjectMark(subject, "mt-group-icon"), el(doc, "span", "mt-group-name", subject), groupCount, summaryActions);
 				const { wrap, tbody } = createTable();
 				element.append(summary, wrap);
-				const created: RenderedGroup = { subject, element, count: groupCount, summaryActions, tbody, scope, entries: [], rows: [], lastOpen: initialOpen };
+				const created: RenderedGroup = {
+					subject,
+					element,
+					summary,
+					count: groupCount,
+					summaryActions,
+					tbody,
+					scope,
+					entries: [],
+					rows: [],
+					lastOpen: initialOpen,
+				};
 				element.addEventListener(
 					"toggle",
 					() => {
@@ -684,8 +834,8 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 						created.lastOpen = element.open;
 						const terms = searchTerms(search.value);
 						const searching = terms.length > 0;
-						// While searching, groups are forced open; that must not overwrite the user's own choice.
-						if (!searching) {
+						// While searching or showing one subject, groups are forced open; that must not overwrite the user's own choice.
+						if (!searching && !selectedSubject) {
 							if (element.open) closedSubjects.delete(subject);
 							else closedSubjects.add(subject);
 							writeClosedSubjects(storage, closedSubjects);
@@ -738,7 +888,7 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		}
 		desired.push(noMatch);
 		reconcileChildren(content, desired);
-		return { groups, noMatch };
+		return { groups, noMatch, boxCount };
 	};
 
 	/** The only place that shows, hides, opens, mounts and counts rendered entries. */
@@ -748,6 +898,10 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		if (!rendered || !data) return;
 		const terms = searchTerms(search.value);
 		const searching = terms.length > 0;
+		if (selectedSubject && !rendered.groups.some(group => group.subject === selectedSubject)) selectedSubject = undefined;
+		const boxesAllowed = rendered.boxCount >= 2 && data.entries.length >= BOXES_MIN_ENTRIES;
+		// A search always lists matches from every subject; clearing it returns to the boxes or the subject.
+		const mode = searching ? "search" : selectedSubject ? "subject" : view === "boxes" && boxesAllowed ? "boxes" : "list";
 		let matchingSaved = 0;
 		let anyMatch = false;
 		const usedRowIds = new Set<string>();
@@ -765,11 +919,14 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 				}
 			}
 			const isClosedByUser = closedSubjects.has(group.subject);
-			const open = searching ? groupMatches || !isClosedByUser : !isClosedByUser;
-			group.element.hidden = !groupMatches;
+			const selected = mode === "subject" && group.subject === selectedSubject;
+			// Parked groups are off screen behind the boxes or another subject; their rows wait unmounted.
+			const parked = mode === "boxes" || (mode === "subject" && !selected);
+			const open = parked ? group.element.open : selected || (searching ? groupMatches || !isClosedByUser : !isClosedByUser);
+			group.element.hidden = parked || !groupMatches;
 			group.lastOpen = open;
 			if (group.element.open !== open) group.element.open = open;
-			if (!open) {
+			if (parked || !open) {
 				clearGroupBody(group);
 			} else {
 				syncGroupBody(
@@ -793,6 +950,12 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 			rowsById.delete(id);
 		}
 		count.textContent = searching ? `${matchingSaved} of ${data.entries.length}` : `${data.entries.length} saved`;
+		boxesEl.hidden = mode !== "boxes";
+		backSlot.hidden = mode !== "subject";
+		showListSlot.hidden = mode !== "boxes";
+		showBoxesSlot.hidden = mode !== "list" || !boxesAllowed;
+		foldSlot.hidden = mode !== "list" || rendered.groups.length < 2;
+		toolbar.hidden = backSlot.hidden && showListSlot.hidden && showBoxesSlot.hidden && foldSlot.hidden;
 		rendered.noMatch.hidden = anyMatch;
 		rendered.noMatch.textContent = `No mistakes match “${search.value.trim()}”.`;
 	};

@@ -19,6 +19,7 @@
     "src/live-field.ts",
     "src/ui-common.ts",
     "src/search.ts",
+    "src/subject-icons.ts",
     "src/contract.ts",
     "src/util.ts"
   ]
