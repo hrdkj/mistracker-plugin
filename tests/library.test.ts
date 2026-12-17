@@ -56,6 +56,9 @@ class FakeElement {
 	maxLength = 0;
 	rows = 0;
 	scrollHeight = 20;
+	selectionStart: number | null = null;
+	selectionEnd: number | null = null;
+	style: Record<string, string> = {};
 	private _text = "";
 
 	constructor(
@@ -160,26 +163,42 @@ class FakeElement {
 		this.append(...nodes);
 	}
 
-	addEventListener(type: string, fn: (event: any) => void, options?: { signal?: AbortSignal }) {
+	addEventListener(type: string, fn: (event: any) => void, options?: { signal?: AbortSignal; once?: boolean }) {
 		if (options?.signal?.aborted) return;
 		let set = this.listeners.get(type);
 		if (!set) {
 			set = new Set();
 			this.listeners.set(type, set);
 		}
-		set.add(fn);
+		const wrapped = options?.once
+			? (event: any) => {
+					set!.delete(wrapped);
+					fn(event);
+				}
+			: fn;
+		set.add(wrapped);
 		options?.signal?.addEventListener(
 			"abort",
 			() => {
-				set!.delete(fn);
+				set!.delete(wrapped);
 			},
 			{ once: true },
 		);
 	}
 
 	dispatch(type: string, event: Record<string, unknown> = {}) {
-		const ev = { type, preventDefault() {}, ...event };
+		const ev = {
+			type,
+			defaultPrevented: false,
+			target: event.target ?? this,
+			preventDefault() {
+				this.defaultPrevented = true;
+			},
+			stopPropagation() {},
+			...event,
+		};
 		for (const fn of [...(this.listeners.get(type) ?? [])]) fn(ev);
+		return ev;
 	}
 
 	click() {
@@ -189,7 +208,42 @@ class FakeElement {
 	focus() {
 		if (this.ownerDocument.body.contains(this)) this.ownerDocument.activeElement = this;
 	}
+
+	blur() {
+		if (this.ownerDocument.activeElement === this) this.ownerDocument.activeElement = null;
+		this.dispatch("blur");
+	}
+
+	setSelectionRange(start: number, end: number) {
+		this.selectionStart = start;
+		this.selectionEnd = end;
+	}
+
+	setRangeText(replacement: string, start: number, end: number) {
+		this.value = this.value.slice(0, start) + replacement + this.value.slice(end);
+		const caret = start + replacement.length;
+		this.selectionStart = caret;
+		this.selectionEnd = caret;
+	}
+
 	select() {}
+
+	get isConnected(): boolean {
+		return this === this.ownerDocument.body || this.ownerDocument.body.contains(this);
+	}
+
+	closest(selector: string): FakeElement | null {
+		let cur: FakeElement | null = this;
+		while (cur) {
+			if (matchesSelector(cur, selector)) return cur;
+			cur = cur.parentNode;
+		}
+		return null;
+	}
+
+	querySelector(selector: string): FakeElement | null {
+		return this.find(el => el !== this && matchesSelector(el, selector)) ?? null;
+	}
 
 	findAll(predicate: (el: FakeElement) => boolean): FakeElement[] {
 		const out: FakeElement[] = [];
@@ -282,11 +336,64 @@ class FakeDocument {
 		return new FakeElement(this, tag);
 	}
 
-	/** Document-level listeners (the row pencil's click-away); tests don't dispatch them. */
-	documentListeners: { type: string; listener: unknown }[] = [];
-	addEventListener(type: string, listener: unknown) {
-		this.documentListeners.push({ type, listener });
+	/** Document-level listeners (the row pencil's click-away and keyboard exit). */
+	documentListeners: { type: string; listener: (event: any) => void }[] = [];
+	addEventListener(type: string, listener: (event: any) => void, options?: { signal?: AbortSignal; once?: boolean; capture?: boolean }) {
+		if (options?.signal?.aborted) return;
+		const entry = {
+			type,
+			listener: options?.once
+				? (event: any) => {
+						const idx = this.documentListeners.indexOf(entry);
+						if (idx >= 0) this.documentListeners.splice(idx, 1);
+						listener(event);
+					}
+				: listener,
+		};
+		this.documentListeners.push(entry);
+		options?.signal?.addEventListener(
+			"abort",
+			() => {
+				const idx = this.documentListeners.indexOf(entry);
+				if (idx >= 0) this.documentListeners.splice(idx, 1);
+			},
+			{ once: true },
+		);
 	}
+
+	dispatch(type: string, event: Record<string, unknown> = {}) {
+		const ev = {
+			type,
+			defaultPrevented: false,
+			preventDefault() {
+				this.defaultPrevented = true;
+			},
+			stopPropagation() {},
+			...event,
+		};
+		for (const entry of [...this.documentListeners]) {
+			if (entry.type === type) entry.listener(ev);
+		}
+		return ev;
+	}
+}
+
+function matchesSelector(el: FakeElement, selector: string): boolean {
+	for (const part of selector.split(",").map(s => s.trim())) {
+		if (!part) continue;
+		if (part.startsWith(".")) {
+			if (el.classList.contains(part.slice(1))) return true;
+			continue;
+		}
+		const attrMatch = /^\[([a-zA-Z0-9_-]+)='([^']*)'\]$/.exec(part) ?? /^\[([a-zA-Z0-9_-]+)="([^"]*)"\]$/.exec(part);
+		if (attrMatch) {
+			const [, attr, val] = attrMatch;
+			if (attr && el.getAttribute(attr) === val) return true;
+			continue;
+		}
+		if (el.tagName === part.toLowerCase()) return true;
+	}
+	return false;
 }
 
 /** Buttons the library mounts once for its toolbar, whatever it shows. */
@@ -1203,6 +1310,91 @@ test("Edit subject saves a chosen picture, colour or emoji, renames, and repaint
 	await save();
 	assert.deepEqual(calls, [{ name: "rename-subject", input: { from: "Neuro", to: "Neuroscience" } }]);
 	assert.equal((group("Neuroscience").find(el => el.classList.contains("mt-group-icon")) as any).innerHTML, ICONS.brain);
+
+	h.cleanup();
+});
+
+test("Enter exits row edit mode when finishing a field or on neutral space, while Escape steps out layer by layer", async () => {
+	const calls: { name: OperationName; input: unknown }[] = [];
+	const h = createHarness({
+		entries: [makeEntry({ id: "e1", subject: "Math", concept: "Sign flip", whyHappened: "Rushed step", howToAvoid: "Slow down" })],
+		onCall: (name, input) => {
+			if (name !== "list-entries" && name !== "get-job") calls.push({ name, input });
+			return undefined;
+		},
+	});
+	await h.flush();
+
+	const findRow = () => h.rootContainer.find(el => el.tagName === "tr" && el.classList.contains("mt-row"))!;
+	const rowEditBtn = () =>
+		findRow()
+			.findAll(el => el.tagName === "button")
+			.find(b => b.textContent === "Edit")!;
+	const conceptField = () => findRow().find(el => el.classList.contains("mt-live-view") && el.classList.contains("mt-concept"))!.parentNode!;
+	const whyField = () => findRow().findAll(el => el.classList.contains("mt-live-view") && el.classList.contains("mt-text"))[0]!.parentNode!;
+
+	// Turning on the row pencil lets fields open cleanly.
+	rowEditBtn().click();
+	await h.flush();
+	assert.equal(findRow().classList.contains("mt-row-editing"), true);
+
+	// First Escape inside an open field closes only that field; row edit mode stays on.
+	const whyFirst = whyField();
+	whyFirst.find(el => el.classList.contains("mt-live-view"))!.click();
+	assert.equal(whyFirst.classList.contains("mt-live-editing"), true);
+	whyFirst.find(el => el.classList.contains("mt-live-source"))!.dispatch("keydown", { key: "Escape" });
+	assert.equal(whyFirst.classList.contains("mt-live-editing"), false);
+	assert.equal(findRow().classList.contains("mt-row-editing"), true);
+
+	// Second Escape (now with no field open) exits row edit mode.
+	h.doc.dispatch("keydown", { key: "Escape", target: findRow() });
+	assert.equal(findRow().classList.contains("mt-row-editing"), false);
+
+	// Re-open the pencil: Enter on a button inside the row does not hijack the button,
+	// whereas Enter on neutral space exits row edit mode.
+	rowEditBtn().click();
+	await h.flush();
+	assert.equal(findRow().classList.contains("mt-row-editing"), true);
+	const onButton = h.doc.dispatch("keydown", { key: "Enter", target: rowEditBtn() });
+	assert.equal(onButton.defaultPrevented, false);
+	assert.equal(findRow().classList.contains("mt-row-editing"), true);
+
+	const onNeutral = h.doc.dispatch("keydown", { key: "Enter", target: findRow() });
+	assert.equal(onNeutral.defaultPrevented, true);
+	assert.equal(findRow().classList.contains("mt-row-editing"), false);
+
+	// Enter inside an unchanged field also exits row edit mode without making a backend call.
+	rowEditBtn().click();
+	await h.flush();
+	const rowBeforeSave = findRow();
+	const concept = conceptField();
+	concept.find(el => el.classList.contains("mt-live-view"))!.click();
+	concept.find(el => el.classList.contains("mt-live-source"))!.dispatch("keydown", { key: "Enter" });
+	assert.equal(concept.classList.contains("mt-live-editing"), false);
+	assert.equal(rowBeforeSave.classList.contains("mt-row-editing"), false);
+	assert.deepEqual(calls, []);
+
+	// Ctrl+Enter inserts a newline and keeps both the field and row open; plain Enter saves and exits row mode.
+	rowEditBtn().click();
+	await h.flush();
+	const rowDuringMultiline = findRow();
+	const whyEditField = whyField();
+	whyEditField.find(el => el.classList.contains("mt-live-view"))!.click();
+	const whySource = whyEditField.find(el => el.classList.contains("mt-live-source"))!;
+	whySource.value = "First line";
+	whySource.setSelectionRange(whySource.value.length, whySource.value.length);
+	whySource.dispatch("keydown", { key: "Enter", ctrlKey: true });
+	assert.equal(whySource.value, "First line\n");
+	assert.equal(whyEditField.classList.contains("mt-live-editing"), true);
+	assert.equal(rowDuringMultiline.classList.contains("mt-row-editing"), true);
+
+	whySource.value += "Second line";
+	whySource.dispatch("keydown", { key: "Enter" });
+	assert.equal(whyEditField.classList.contains("mt-live-editing"), false);
+	assert.equal(rowDuringMultiline.classList.contains("mt-row-editing"), false);
+	await h.flush();
+	assert.deepEqual(calls, [{ name: "update-entry", input: { id: "e1", edits: { whyHappened: "First line\nSecond line" } } }]);
+	assert.equal(findRow().classList.contains("mt-row-editing"), false);
 
 	h.cleanup();
 });

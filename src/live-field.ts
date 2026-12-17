@@ -26,8 +26,8 @@ export interface LiveTextOptions {
 	className?: string;
 	/** Plain text instead of Markdown (the subject). */
 	plain?: boolean;
-	/** Called when the source closes, with the value now shown. */
-	onDone?: (value: string) => void;
+	/** Called when the source closes, with the value now shown and whether Enter finished it. */
+	onDone?: (value: string, finished: boolean) => void;
 	commit: CommitField;
 	signal: AbortSignal;
 }
@@ -54,11 +54,16 @@ export function isEditing(root: Element): boolean {
 	return !!root.querySelector?.(".mt-live-editing");
 }
 
-/** Ctrl+Enter, or Cmd+Enter on a Mac, finishes an edit; Enter alone adds a line in a note. */
-export function isFinishKey(event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey" | "isComposing">, multiline: boolean): boolean {
-	if (event.key !== "Enter" || event.isComposing || event.altKey) return false;
-	if (!multiline) return !event.shiftKey;
-	return (event.ctrlKey || event.metaKey) && !event.shiftKey;
+type EditKeyEvent = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey" | "isComposing">;
+
+/** Enter finishes an edit and saves; Ctrl+Enter, Cmd+Enter or Shift+Enter adds a line in a note. */
+export function isFinishKey(event: EditKeyEvent): boolean {
+	return event.key === "Enter" && !event.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+}
+
+/** Ctrl+Enter or Cmd+Enter inserts a line in a note; browsers ignore Ctrl+Enter in a textarea on their own. */
+export function isNewlineKey(event: EditKeyEvent, multiline: boolean): boolean {
+	return multiline && event.key === "Enter" && !event.isComposing && !event.altKey && (event.ctrlKey || event.metaKey) && !event.shiftKey;
 }
 
 /** Where to put the caret in the source after a click on its rendered text: just after the
@@ -144,7 +149,7 @@ export function liveText(ctx: PluginFrontendContext, doc: Document, options: Liv
 		}
 	};
 
-	const finish = async (source: HTMLTextAreaElement | HTMLInputElement, keep: boolean) => {
+	const finish = async (source: HTMLTextAreaElement | HTMLInputElement, keep: boolean, finished = false) => {
 		if (!editing) return;
 		editing = false;
 		const next = keep ? source.value.trim() : saved;
@@ -164,12 +169,12 @@ export function liveText(ctx: PluginFrontendContext, doc: Document, options: Liv
 			value = saved;
 			error.textContent = `${label} can't be empty, so it was left as it was.`;
 			show();
-			options.onDone?.(value);
+			options.onDone?.(value, false);
 			return;
 		}
 		value = next;
 		show();
-		options.onDone?.(value);
+		options.onDone?.(value, keep && finished);
 		if (value === saved) return;
 		const attempt = value;
 		element.classList.add("mt-live-saving");
@@ -189,11 +194,13 @@ export function liveText(ctx: PluginFrontendContext, doc: Document, options: Liv
 
 	let editScope: AbortController | undefined;
 	let pressedOutside = false;
+	let finishing = false;
 	signal.addEventListener("abort", () => editScope?.abort(), { once: true });
 	const edit = (caret?: number) => {
 		if (editing || signal.aborted) return;
 		editing = true;
 		pressedOutside = false;
+		finishing = false;
 		editScope = new AbortController();
 		doc.addEventListener(
 			"pointerdown",
@@ -234,14 +241,25 @@ export function liveText(ctx: PluginFrontendContext, doc: Document, options: Liv
 					quiet = true;
 					rendered.focus();
 					quiet = false;
-				} else if (isFinishKey(event, multiline)) {
+				} else if (isFinishKey(event)) {
 					event.preventDefault();
+					finishing = true;
 					source.blur();
+				} else if (isNewlineKey(event, multiline)) {
+					event.preventDefault();
+					if (!doc.execCommand?.("insertText", false, "\n")) {
+						const start = source.selectionStart ?? source.value.length;
+						const end = source.selectionEnd ?? source.value.length;
+						source.setRangeText("\n", start, end, "end");
+						grow();
+					}
+				} else if (!multiline && event.key === "Enter" && !event.isComposing) {
+					event.preventDefault();
 				}
 			},
 			{ signal },
 		);
-		source.addEventListener("blur", () => void finish(source, true), { once: true });
+		source.addEventListener("blur", () => void finish(source, true, finishing), { once: true });
 		source.focus();
 		if (caret === -1) source.select();
 		else {
@@ -463,6 +481,7 @@ export function liveSubject(
 	subjects: readonly string[],
 	commit: CommitField,
 	signal: AbortSignal,
+	onFinish?: () => void,
 ): HTMLElement {
 	const wrap = el(doc, "span", "mt-live-choice mt-live-subject");
 	const error = el(doc, "span", "mt-live-error");
@@ -476,11 +495,12 @@ export function liveSubject(
 			await commit(key, value);
 			current = value as string;
 		},
-		onDone: value => {
+		onDone: (value, finished) => {
 			text.textContent = value;
 			typed.element.hidden = true;
 			chip.hidden = false;
 			chip.focus();
+			if (finished) onFinish?.();
 		},
 		signal,
 	});
