@@ -103,6 +103,18 @@ Every mistake is editable right where you read it—on a session card, inside an
   <img src="docs/inline-edit.png" alt="In-place editing of a row inside Mistracker showing live Markdown source">
 </p>
 
+### 4. Review them with the practice agent
+
+Ask the practice agent about your saved mistakes, and it reads them to quiz you. For example:
+
+- "Drill me on my weak spots."
+- "My Deep Learning exam is next week. Quiz me on all my Deep Learning mistakes, one at a time."
+- "What did I get wrong about dropout before? Give me a problem on it."
+
+The agent first lists the matching mistakes in short form, one line each, so a whole subject fits at once. Before each question, it reads that mistake's full **Why it happened** and **How to avoid**. It only reads saved mistakes; proposals you haven't saved and ones you dismissed or deleted stay out. Nothing is changed.
+
+The agent never looks at your saved mistakes unless you ask, so ordinary practice sessions stay the same.
+
 ## Settings and backups
 
 Open **Settings → Community plugins → Mistracker** to tailor how entries are written, catch up on older sessions, or export your library:
@@ -155,7 +167,7 @@ npm run package        # writes release/mistracker-<version>.zip
 
 ## Known limits
 
-- **Practice sessions only:** Teaching sessions (`probe → plan → teach`) do not propose mistake cards.
+- **Practice sessions only:** Teaching sessions (`probe → plan → teach`) do not propose mistake cards and cannot read your saved mistakes.
 - **Text-only problems:** Entries store the problem statement text without attached images.
 - **Transcript separation:** Saving or dismissing edits Mistracker's own data; the original tool result remains unchanged in the session transcript.
 - **No spaced repetition:** Flashcard scheduling is not built in yet.
@@ -164,6 +176,7 @@ npm run package        # writes release/mistracker-<version>.zip
 
 - Image attachments once the host exposes plugin file storage.
 - Flashcard generation directly from saved entries.
+- Pick mistakes in the library and start a practice session on just those.
 
 ## License
 
