@@ -16,11 +16,20 @@ export interface ListMistakesDetails {
 	matched: number;
 	returned: number;
 	truncated: boolean;
+	/** Position of the first returned entry among the matches. */
+	offset: number;
+	/** The offset that continues after this page, or null when nothing is left. */
+	nextOffset: number | null;
 }
 
 function normalizeLimit(value: unknown): number {
 	if (typeof value !== "number" || !Number.isFinite(value)) return LIST_DEFAULTS.limit;
 	return Math.min(LIST_DEFAULTS.maxLimit, Math.max(LIST_DEFAULTS.minLimit, Math.trunc(value)));
+}
+
+function normalizeOffset(value: unknown): number {
+	if (typeof value !== "number" || !Number.isFinite(value)) return 0;
+	return Math.max(0, Math.trunc(value));
 }
 
 function compareNewest(a: Entry, b: Entry): number {
@@ -69,7 +78,7 @@ export function createListTool(ctx: PluginBackendContext, store: Store): AgentTo
 		name: LIST_TOOL_NAME,
 		label: "List saved mistakes",
 		description:
-			"Read-only lookup of the learner's saved mistake entries, newest first. Use only when the learner asks to review past mistakes or drill weak spots.",
+			"Read-only lookup of the learner's saved mistake entries, newest first. Use only when the learner asks to review past mistakes or drill weak spots. Results come in pages: to go on, call again with the offset the previous result gives.",
 		parameters: LIST_PARAMETERS,
 		execute: async (_toolCallId, params, signal) => {
 			if (signal?.aborted || ctx.signal.aborted) throw new Error("Mistracker tool cancelled");
@@ -77,13 +86,14 @@ export function createListTool(ctx: PluginBackendContext, store: Store): AgentTo
 			const subjectFilter = typeof input.subject === "string" ? input.subject.trim().toLowerCase() : "";
 			const terms = typeof input.query === "string" ? searchTerms(input.query) : [];
 			const limit = normalizeLimit(input.limit);
+			const offset = normalizeOffset(input.offset);
 
 			const saved = Object.values(store.get().entries)
 				.filter(entry => entry.status === "saved")
 				.sort(compareNewest);
 			const totalSaved = saved.length;
 			if (totalSaved === 0) {
-				const details: ListMistakesDetails = { totalSaved: 0, matched: 0, returned: 0, truncated: false };
+				const details: ListMistakesDetails = { totalSaved: 0, matched: 0, returned: 0, truncated: false, offset, nextOffset: null };
 				return { content: [{ type: "text", text: "No saved mistakes yet." }], details };
 			}
 
@@ -93,42 +103,51 @@ export function createListTool(ctx: PluginBackendContext, store: Store): AgentTo
 			});
 			const matched = filtered.length;
 			if (matched === 0) {
-				const details: ListMistakesDetails = { totalSaved, matched: 0, returned: 0, truncated: false };
+				const details: ListMistakesDetails = { totalSaved, matched: 0, returned: 0, truncated: false, offset, nextOffset: null };
 				return { content: [{ type: "text", text: `No saved mistakes matched the filter (${totalSaved} saved total).` }], details };
 			}
 
-			const candidates = filtered.slice(0, limit);
-			const header = (returned: number) =>
-				matched === totalSaved
-					? `Showing ${returned} of ${matched} saved ${matched === 1 ? "mistake" : "mistakes"} (saved learner notes, newest first):`
-					: `Showing ${returned} of ${matched} matching saved ${matched === 1 ? "mistake" : "mistakes"} (${totalSaved} saved total, saved learner notes, newest first):`;
-			const footer = (omitted: number, budgetCapped: boolean) =>
-				omitted > 0
-					? `\n\n(${omitted} more matching ${omitted === 1 ? "entry" : "entries"} omitted; narrow with ${budgetCapped ? "subject or query" : "subject, query or limit"}.)`
-					: "";
+			if (offset >= matched) {
+				const details: ListMistakesDetails = { totalSaved, matched, returned: 0, truncated: false, offset, nextOffset: null };
+				const text = `No more saved mistakes: offset ${offset} is past the last of ${matched} ${matched === 1 ? "match" : "matches"}.`;
+				return { content: [{ type: "text", text }], details };
+			}
+
+			const candidates = filtered.slice(offset, offset + limit);
+			const noun = matched === 1 ? "mistake" : "mistakes";
+			const header = (returned: number) => {
+				const range = returned === 1 ? `entry ${offset + 1}` : `entries ${offset + 1}-${offset + returned}`;
+				return matched === totalSaved
+					? `Showing ${range} of ${matched} saved ${noun} (saved learner notes, newest first):`
+					: `Showing ${range} of ${matched} matching saved ${noun} (${totalSaved} saved total, saved learner notes, newest first):`;
+			};
+			const footer = (returned: number) => {
+				const remaining = matched - offset - returned;
+				if (remaining <= 0) return "";
+				return `\n\n(${remaining} more matching ${remaining === 1 ? "entry" : "entries"}. Call again with offset ${offset + returned} for the next ones, or narrow with subject or query.)`;
+			};
 
 			const blocks: string[] = [];
 			let fieldTruncated = false;
-			let budgetTruncated = false;
 			for (let i = 0; i < candidates.length; i++) {
-				const formatted = formatEntry(candidates[i]!, i + 1);
+				const formatted = formatEntry(candidates[i]!, offset + i + 1);
 				const nextReturned = blocks.length + 1;
-				const candidateText = [header(nextReturned), ...blocks, formatted.text].join("\n\n") + footer(matched - nextReturned, false);
-				if (candidateText.length > LIST_DEFAULTS.maxChars) {
-					budgetTruncated = true;
-					break;
-				}
+				const candidateText = [header(nextReturned), ...blocks, formatted.text].join("\n\n") + footer(nextReturned);
+				if (candidateText.length > LIST_DEFAULTS.maxChars) break;
 				blocks.push(formatted.text);
 				if (formatted.truncated) fieldTruncated = true;
 			}
 
 			const returned = blocks.length;
-			const text = [header(returned), ...blocks].join("\n\n") + footer(matched - returned, budgetTruncated);
+			const text = [header(returned), ...blocks].join("\n\n") + footer(returned);
+			const end = offset + returned;
 			const details: ListMistakesDetails = {
 				totalSaved,
 				matched,
 				returned,
-				truncated: returned < matched || fieldTruncated || budgetTruncated,
+				truncated: end < matched || fieldTruncated,
+				offset,
+				nextOffset: end < matched ? end : null,
 			};
 			return { content: [{ type: "text", text }], details };
 		},

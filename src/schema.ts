@@ -44,7 +44,9 @@ export const LIST_DEFAULTS = {
 } as const;
 
 /** The list_mistakes tool's parameters; every one is optional. */
-export const LIST_PARAMETERS = typed<TObject<{ subject: TOptional<TString>; query: TOptional<TString>; limit: TOptional<TInteger> }>>({
+export const LIST_PARAMETERS = typed<
+	TObject<{ subject: TOptional<TString>; query: TOptional<TString>; limit: TOptional<TInteger>; offset: TOptional<TInteger> }>
+>({
 	type: "object",
 	properties: {
 		subject: { type: "string", maxLength: FIELD_LIMITS.subject, description: "Optional subject filter (case-insensitive substring match)." },
@@ -59,6 +61,11 @@ export const LIST_PARAMETERS = typed<TObject<{ subject: TOptional<TString>; quer
 			minimum: LIST_DEFAULTS.minLimit,
 			maximum: LIST_DEFAULTS.maxLimit,
 			description: `Maximum entries to return (default ${LIST_DEFAULTS.limit}, range ${LIST_DEFAULTS.minLimit}-${LIST_DEFAULTS.maxLimit}).`,
+		},
+		offset: {
+			type: "integer",
+			minimum: 0,
+			description: "Number of matching entries to skip, for the next page (default 0). Use the offset the previous result gives.",
 		},
 	},
 	additionalProperties: false,
