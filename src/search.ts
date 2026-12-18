@@ -11,6 +11,7 @@ export function searchTerms(query: string): string[] {
 
 export function entryMatches(entry: SearchableEntry, terms: readonly string[]): boolean {
 	if (!terms.length) return true;
-	const text = SEARCHED_FIELDS.map(field => entry[field].toLowerCase());
+	// Hand-edited or seeded data files can lack a field; such an entry should just not match on it.
+	const text = SEARCHED_FIELDS.map(field => (typeof entry[field] === "string" ? entry[field].toLowerCase() : ""));
 	return terms.every(term => text.some(field => field.includes(term)));
 }

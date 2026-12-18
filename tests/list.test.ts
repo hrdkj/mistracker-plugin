@@ -142,7 +142,7 @@ test("list_mistakes filters by subject, query across fields, and combined subjec
 
 	const noMatch = await listTool().execute("c6", { subject: "Physics" });
 	assert.deepEqual(noMatch.details, { totalSaved: 3, matched: 0, returned: 0, truncated: false, offset: 0, nextOffset: null });
-	assert.match(noMatch.content[0].text, /No saved mistakes matched.*3 saved total/);
+	assert.equal(noMatch.content[0].text, "No saved mistakes matched the filter (3 saved total). Saved subjects: Linear Algebra (2), Organic Chemistry (1).");
 });
 
 test("list_mistakes clamps limit safely (default 8, min 1, max 15, non-integer/invalid)", async () => {
@@ -293,6 +293,108 @@ test("list_mistakes pages through matches with offset", async () => {
 	}
 	const fraction = await listTool().execute("frac", { subject: "linear", limit: 4, offset: 4.7 });
 	assert.equal(fraction.details.offset, 4);
+});
+
+test("list_mistakes summary fits a whole subject in one call, one line per entry", async () => {
+	const longNote = "A long note that the summary must leave out. ".repeat(40);
+	const entries = Array.from({ length: 34 }, (_, i) =>
+		makeEntry({
+			id: `${String(i).padStart(8, "0")}-aaaa-4bbb-8ccc-dddddddddddd`,
+			subject: "Deep Learning",
+			concept: `Concept ${i} about ${"tensor shapes ".repeat(5)}`.trim(),
+			whyHappened: longNote,
+			howToAvoid: longNote,
+			createdAt: new Date(Date.UTC(2026, 10, 1 + i)).toISOString(),
+		}),
+	);
+	const { listTool } = setupWithEntries(entries);
+
+	const result = await listTool().execute("s1", { subject: "deep", detail: "summary" });
+	const text = result.content[0].text as string;
+	assert.deepEqual(result.details, { totalSaved: 34, matched: 34, returned: 34, truncated: false, offset: 0, nextOffset: null });
+	assert.ok(text.length <= 6000, `expected <= 6000 chars, got ${text.length}`);
+	assert.match(text, /^Showing entries 1-34 of 34 saved mistakes \(one line each, newest first\):/);
+	assert.match(text, /^1\. \[Deep Learning\] Concept 33 about tensor shapes .*\(Forgot, 2026-12-04\) id:00000033$/m);
+	assert.match(text, /^34\. \[Deep Learning\] Concept 0 about .* id:00000000$/m);
+	assert.doesNotMatch(text, /Why:|Avoid:|long note/);
+	assert.match(text, /Fetch an entry's full notes with ids before you quiz on it\.\)$/);
+
+	const paged = await listTool().execute("s2", { detail: "summary", limit: 10, offset: 30 });
+	assert.deepEqual(paged.details, { totalSaved: 34, matched: 34, returned: 4, truncated: false, offset: 30, nextOffset: null });
+	const capped = await listTool().execute("s3", { detail: "summary", limit: 500 });
+	assert.equal(capped.details.returned, 34, "summary allows up to 60 per call");
+	const fullStillCapped = await listTool().execute("s4", { detail: "full", limit: 60 });
+	assert.ok(fullStillCapped.details.returned <= 15);
+	const unknownDetail = await listTool().execute("s5", { detail: "everything" });
+	assert.match(unknownDetail.content[0].text, /Why:/, "unknown detail falls back to full");
+});
+
+test("list_mistakes ids returns the requested entries with their full notes, in the order asked", async () => {
+	const longWhy = `${"I mixed up the two rules again. ".repeat(20)}END-OF-WHY`;
+	const { listTool } = setupWithEntries([
+		makeEntry({ id: "11111111-aaaa-4bbb-8ccc-dddddddddddd", concept: "First concept", whyHappened: longWhy }),
+		makeEntry({ id: "22222222-aaaa-4bbb-8ccc-dddddddddddd", concept: "Second concept" }),
+		makeEntry({ id: "33333333-aaaa-4bbb-8ccc-dddddddddddd", concept: "Dismissed concept", status: "dismissed" }),
+	]);
+
+	const result = await listTool().execute("i1", {
+		ids: ["22222222", " 11111111-AAAA-4bbb-8ccc-dddddddddddd ", "22222222", "33333333", "99999999", "abc"],
+		subject: "Nope",
+		offset: 5,
+	});
+	const text = result.content[0].text as string;
+	assert.match(text, /^Showing 2 requested saved mistakes:/);
+	assert.ok(text.indexOf("Second concept") < text.indexOf("First concept"), "keeps the requested order");
+	assert.match(text, /END-OF-WHY/, "ids lookup keeps notes the full page would cut at 220 characters");
+	assert.doesNotMatch(text, /Dismissed concept/);
+	assert.match(text, /Not found \(deleted, dismissed or never saved\): 33333333, 99999999, abc\.$/);
+	assert.deepEqual(result.details, {
+		totalSaved: 2,
+		matched: 2,
+		returned: 2,
+		truncated: false,
+		offset: 0,
+		nextOffset: null,
+		missing: ["33333333", "99999999", "abc"],
+	});
+
+	const none = await listTool().execute("i2", { ids: ["99999999"] });
+	assert.match(none.content[0].text, /^None of the requested ids match a saved mistake\./);
+	assert.equal(none.details.returned, 0);
+
+	const tooShort = await listTool().execute("i3", { ids: ["1", "22"] });
+	assert.deepEqual(tooShort.details.missing, ["1", "22"], "a prefix shorter than 8 characters matches nothing");
+	assert.equal(tooShort.details.returned, 0);
+});
+
+test("list_mistakes summary shows the whole id when the short one would be ambiguous", async () => {
+	const { listTool } = setupWithEntries([
+		makeEntry({ id: "seed-entry-one", concept: "Seed one", createdAt: "2026-03-03T00:00:00.000Z" }),
+		makeEntry({ id: "seed-entry-two", concept: "Seed two", createdAt: "2026-03-02T00:00:00.000Z" }),
+		makeEntry({ id: "demo", concept: "Short demo id", createdAt: "2026-03-01T00:00:00.000Z" }),
+	]);
+	const summary = await listTool().execute("a1", { detail: "summary" });
+	const text = summary.content[0].text as string;
+	assert.match(text, /Seed one .* id:seed-entry-one$/m);
+	assert.match(text, /Seed two .* id:seed-entry-two$/m);
+	assert.match(text, /Short demo id .* id:demo$/m);
+	assert.match(text, /:\n\n1\. .*\n2\. .*\n3\. /, "summary lines are not separated by blank lines");
+
+	const byIds = await listTool().execute("a2", { ids: ["seed-entry-two", "demo"] });
+	assert.equal(byIds.details.returned, 2);
+	assert.match(byIds.content[0].text, /^1\. \[Calculus\] Seed two/m);
+	assert.match(byIds.content[0].text, /^2\. \[Calculus\] Short demo id/m);
+	const ambiguous = await listTool().execute("a3", { ids: ["seed-ent"] });
+	assert.equal(ambiguous.details.returned, 2, "an ambiguous prefix returns every entry it matches");
+});
+
+test("list_mistakes query skips a missing field instead of failing", async () => {
+	const seeded = makeEntry({ id: "seeded", concept: "Inverted dropout keeps the expected sum" });
+	delete (seeded as Partial<Entry>).sessionTitle;
+	const { listTool } = setupWithEntries([seeded, makeEntry({ id: "normal", concept: "Chain rule" })]);
+	const result = await listTool().execute("q1", { query: "dropout" });
+	assert.deepEqual(result.details, { totalSaved: 2, matched: 1, returned: 1, truncated: false, offset: 0, nextOffset: null });
+	assert.match(result.content[0].text, /Inverted dropout/);
 });
 
 test("list_mistakes rejects when cancelled via signal", async () => {
