@@ -5,7 +5,7 @@ import { entryOperations } from "./entries.ts";
 import { WRITING_RULES, practiceInstructions } from "./instructions.ts";
 import { createJobs } from "./jobs.ts";
 import { isExpired, openStore, outdatedEntries, pruneEntries, reviewEntries, savedEntries, savedSubjects, styleKey } from "./store.ts";
-import { createProposeTool } from "./tool.ts";
+import { createListTool, createProposeTool } from "./tool.ts";
 import { updateOperations } from "./update.ts";
 import { isRecord } from "./util.ts";
 
@@ -32,7 +32,7 @@ export function activate(ctx: PluginBackendContext): void {
 		unregisterInstructions();
 		unregisterInstructions = ctx.registerInstructions({ agents: ["practice"], text: practiceInstructions(store.get().settings.customStyle) });
 	};
-	ctx.registerTools({ agents: ["practice"], create: context => [createProposeTool(ctx, store, context, notify)] });
+	ctx.registerTools({ agents: ["practice"], create: context => [createProposeTool(ctx, store, context, notify), createListTool(ctx, store)] });
 	ctx.cleanup(ctx.workers.register(draftWorker));
 	ctx.cleanup(ctx.workers.register(rewriteWorker));
 

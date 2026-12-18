@@ -49,3 +49,9 @@ test("an empty or whitespace-only query matches everything", () => {
 test("a word found in no field fails the match", () => {
 	assert.equal(matches("eigenvalue"), false);
 });
+
+test("an entry missing a field still matches on the others", () => {
+	const { sessionTitle: _, ...seeded } = entry;
+	assert.equal(entryMatches(seeded as typeof entry, searchTerms("bayes")), false);
+	assert.equal(entryMatches(seeded as typeof entry, searchTerms("conditional")), true);
+});
