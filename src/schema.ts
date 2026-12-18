@@ -37,6 +37,7 @@ export const LIST_DEFAULTS = {
 	minLimit: 1,
 	maxLimit: 15,
 	maxChars: 2500,
+	queryChars: 200,
 	subjectChars: 80,
 	conceptChars: 120,
 	noteChars: 220,
@@ -49,7 +50,7 @@ export const LIST_PARAMETERS = typed<TObject<{ subject: TOptional<TString>; quer
 		subject: { type: "string", maxLength: FIELD_LIMITS.subject, description: "Optional subject filter (case-insensitive substring match)." },
 		query: {
 			type: "string",
-			maxLength: 200,
+			maxLength: LIST_DEFAULTS.queryChars,
 			description:
 				"Optional keyword filter; every word must match somewhere in the entry's text (subject, concept, whyHappened, howToAvoid, problemStatement or sessionTitle).",
 		},

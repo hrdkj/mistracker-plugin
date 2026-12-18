@@ -53,14 +53,13 @@ function sanitizeField(raw: string, maxChars: number): { text: string; truncated
 function formatEntry(entry: Entry, index: number): { text: string; truncated: boolean } {
 	const subject = sanitizeField(entry.subject, LIST_DEFAULTS.subjectChars);
 	const concept = sanitizeField(entry.concept, LIST_DEFAULTS.conceptChars);
-	const cause = sanitizeField(entry.cause, 30);
 	const why = sanitizeField(entry.whyHappened, LIST_DEFAULTS.noteChars);
 	const avoid = sanitizeField(entry.howToAvoid, LIST_DEFAULTS.noteChars);
 	const date = typeof entry.createdAt === "string" && /^\d{4}-\d{2}-\d{2}/.test(entry.createdAt) ? entry.createdAt.slice(0, 10) : "";
-	const meta = date ? `${cause.text}, ${date}` : cause.text;
+	const meta = date ? `${entry.cause}, ${date}` : entry.cause;
 	return {
 		text: `${index}. [${subject.text}] ${concept.text} (${meta})\n   Why: ${why.text}\n   Avoid: ${avoid.text}`,
-		truncated: subject.truncated || concept.truncated || cause.truncated || why.truncated || avoid.truncated,
+		truncated: subject.truncated || concept.truncated || why.truncated || avoid.truncated,
 	};
 }
 
