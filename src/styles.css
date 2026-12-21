@@ -41,7 +41,7 @@
 .mt-root .mt-live-view:hover { background: color-mix(in oklab, var(--muted-foreground, #888) 12%, transparent); }
 .mt-root .mt-live-view:focus-visible { box-shadow: 0 0 0 2px var(--ring, #60a5fa); }
 .mt-root .mt-live-empty { color: var(--muted-foreground, #8889); font-style: italic; }
-.mt-root .mt-live-source { display: block; width: calc(100% + 8px); margin: -2px -4px; padding: 2px 4px; border: 0; border-radius: 4px; background: color-mix(in oklab, var(--muted-foreground, #888) 10%, transparent); box-shadow: 0 0 0 1px color-mix(in oklab, var(--ring, #60a5fa) 70%, transparent); color: inherit; font: inherit; resize: none; overflow: hidden; }
+.mt-root .mt-live-source { display: block; width: calc(100% + 8px); margin: -2px -4px; padding: 2px 4px; border: 0; border-radius: 4px; background: color-mix(in oklab, var(--muted-foreground, #888) 8%, transparent); color: inherit; font: inherit; resize: none; overflow: hidden; }
 .mt-root .mt-live-source:focus { outline: none; }
 .mt-root .mt-live-saving .mt-live-view { opacity: 0.6; }
 .mt-root .mt-live-unsaved .mt-live-view { box-shadow: inset 2px 0 0 var(--destructive, #ef4444); }
@@ -76,6 +76,18 @@
 .mt-root .mt-status-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .mt-root .mt-status { font-weight: 600; }
 .mt-root .mt-status-saved { color: var(--primary, inherit); }
+/* Pending proposal: one prose font for the whole card, and quiet labels. */
+.mt-card.mt-card-pending { padding: 16px; border-radius: 16px; font-family: var(--font-prose, inherit); }
+/* The heading and the card's shape match the host's own transcript cards (Problem, Concluded). */
+.mt-root.mt-card-pending .mt-card-title { margin-bottom: 6px; font-family: var(--font-ui, inherit); font-size: 11px; font-weight: 500; letter-spacing: 0.025em; text-transform: uppercase; color: var(--muted-foreground, #8889); }
+.mt-root.mt-card-pending .mt-concept { font-size: 17px; line-height: 1.4; }
+.mt-root.mt-card-pending .mt-meta { margin: 8px 0 4px; }
+/* Chips keep the UI font, as in the library table. */
+.mt-root.mt-card-pending .mt-chip { font-family: var(--font-ui, inherit); }
+.mt-root.mt-card-pending .mt-section { margin-top: 14px; }
+/* Labels match the host's own transcript labels (CONCLUDED, METADATA). */
+.mt-root.mt-card-pending .mt-field-label { margin-bottom: 4px; font-family: var(--font-ui, inherit); font-size: 11px; font-weight: 500; letter-spacing: 0.025em; text-transform: uppercase; }
+.mt-root.mt-card-pending .mt-actions { margin-top: 14px; }
 
 /* Library */
 .mt-library { padding: 16px; max-width: 1400px; margin: 0 auto; }

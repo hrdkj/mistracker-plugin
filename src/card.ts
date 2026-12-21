@@ -44,6 +44,7 @@ export function mountCard(ctx: PluginFrontendContext, container: HTMLElement, to
 		scope = childScope(tool.signal);
 		const signal = scope.signal;
 		root.replaceChildren();
+		root.classList.remove("mt-card-pending");
 		const entry = current?.entry;
 		if (!current) {
 			root.append(header("Mistracker"), el(doc, "p", "mt-muted", message || "Loading…"));
@@ -100,10 +101,8 @@ export function mountCard(ctx: PluginFrontendContext, container: HTMLElement, to
 			return;
 		}
 		root.classList.remove("mt-card-compact");
-		root.append(
-			header("Add this to your mistake tracker?"),
-			el(doc, "p", "mt-muted mt-edit-hint", "Click any part to change it. Your changes save as you go."),
-		);
+		root.classList.add("mt-card-pending");
+		root.append(header("Add this to your mistake tracker?"));
 		/** Saves the field on the pending entry and keeps this render, so typing elsewhere goes on. */
 		const commit: CommitField = async (key, value) => {
 			const result = await call(ctx, "update-entry", { id: entry.id, edits: { [key]: value } });
