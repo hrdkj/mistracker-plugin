@@ -167,7 +167,7 @@ export function setup(dataDirectory = tempDir(), options: HostOptions = {}) {
 	const tools = (chatId = "chat1") => registrations.tools[0]!.create({ chatId, agent: "practice" });
 	const tool = (chatId = "chat1") => tools(chatId)[0];
 	const listTool = (chatId = "chat1") => tools(chatId).find(t => t.name === "list_mistakes");
-	/** Wait until the running import or rewrite job has finished. */
+	/** Wait until the running import has finished. */
 	const jobDone = async () => {
 		while ((await call("get-job")).job?.running) await new Promise(resolve => setImmediate(resolve));
 		return (await call("get-job")).job;

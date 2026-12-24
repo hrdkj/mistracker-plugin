@@ -88,10 +88,9 @@ test("JSON export keeps saved entries, newest first, apart from ones still to de
 const NOW = new Date("2026-06-01T00:00:00.000Z");
 
 test("a library comes back whole from its JSON export", () => {
-	const rewrite = { concept: "Shorter", whyHappened: "I guessed.", howToAvoid: "Check.", style: "2:default", createdAt: "2026-02-01T00:00:00.000Z" };
-	const source = state(entry(uuid(1), { rewrite, style: "1:default" }), entry(uuid(2), { status: "pending", origin: "import", toolCallId: "c2" }));
+	const source = state(entry(uuid(1)), entry(uuid(2), { status: "pending", origin: "import", toolCallId: "c2" }));
 	source.settings = { customStyle: "Write in Spanish.", model: { provider: "acme", id: "strong" } };
-	source.subjectLooks = [{ subject: "Statistics", emoji: "🎲", color: "rose" }];
+	source.subjectLooks = [{ subject: "Statistics", icon: "sigma", color: "rose" }];
 	source.imports = { "chat1:c2": { at: "2026-01-01T00:00:00.000Z", entryId: uuid(2) }, "chat1:c3": { at: "2026-01-01T00:00:00.000Z" } };
 
 	const target = state();
@@ -124,7 +123,7 @@ test("import only fills gaps: decisions, looks and settings made here stay", () 
 
 	const target = state(entry(uuid(1), { status: "dismissed", toolCallId: "c1" }));
 	target.settings = { customStyle: "Mine." };
-	target.subjectLooks = [{ subject: "Statistics", emoji: "S" }];
+	target.subjectLooks = [{ subject: "Statistics", color: "sky" }];
 	target.imports = { "chat1:c2": { at: "2026-05-01T00:00:00.000Z" } };
 	assert.deepEqual(mergeImport(target, roundTrip(source), NOW), { added: 0, updated: 0, skipped: 0, drafts: 0, looks: 1, style: "kept" });
 	assert.equal(target.entries[uuid(1)]!.status, "dismissed", "a dismissed draft does not come back");
@@ -132,23 +131,26 @@ test("import only fills gaps: decisions, looks and settings made here stay", () 
 	assert.equal(target.entries[uuid(3)], undefined, "an expired proposal stays gone");
 	assert.equal(target.settings.customStyle, "Mine.");
 	assert.deepEqual(target.subjectLooks, [
-		{ subject: "Statistics", emoji: "S" },
+		{ subject: "Statistics", color: "sky" },
 		{ subject: "Biology", icon: "dna" },
 	]);
 	assert.equal(target.imports["chat1:c2"]!.at, "2026-05-01T00:00:00.000Z");
 });
 
 test("parse accepts an export from 0.5.0 or older, and skips looks and records it can't use", () => {
-	const old = { format: "mistracker-export", version: 1, entries: [entry(uuid(1))] };
+	const old = { format: "mistracker-export", version: 1, entries: [{ ...entry(uuid(1)), style: "2:default" }] };
 	const { entries, ...rest } = parseJsonExport(JSON.stringify(old));
-	assert.equal(entries.length, 1);
+	assert.deepEqual(entries, [entry(uuid(1))], "the writing style 0.5.0 stamped on entries is not kept");
 	assert.deepEqual(rest, { drafts: [], settings: { customStyle: "" }, subjectLooks: [], imports: {} });
 
 	const raw = `{"format":"mistracker-export","version":1,"entries":[],
-		"subjectLooks":[{"subject":"A","icon":"from-the-future"},{"subject":"B","icon":"dna"},null],
+		"subjectLooks":[{"subject":"A","icon":"from-the-future"},{"subject":"B","icon":"dna"},{"subject":"C","emoji":"🎲"},{"subject":"D","emoji":"🎲","color":"rose"},null],
 		"imports":{"__proto__":{"at":"x"},"s:1":{"at":"nope"},"s:2":null}}`;
 	const parsed = parseJsonExport(raw, NOW);
-	assert.deepEqual(parsed.subjectLooks, [{ subject: "B", icon: "dna" }]);
+	assert.deepEqual(parsed.subjectLooks, [
+		{ subject: "B", icon: "dna" },
+		{ subject: "D", color: "rose" },
+	]);
 	assert.deepEqual(parsed.imports, { "s:1": { at: NOW.toISOString() } });
 
 	const wrap = (extra: object) => JSON.stringify({ ...old, ...extra });

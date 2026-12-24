@@ -5,7 +5,7 @@ import { LIST_TOOL_NAME, TOOL_NAME, validateFields, type Entry } from "./contrac
 import { ENTRY_PARAMETERS, LIST_DEFAULTS, LIST_PARAMETERS } from "./schema.ts";
 import { entryMatches, searchTerms } from "./search.ts";
 import { latestProblemStatement } from "./session.ts";
-import { savedSubjects, styleKey, type Store } from "./store.ts";
+import { savedSubjects, type Store } from "./store.ts";
 
 export interface ProposalDetails {
 	proposalId: string;
@@ -288,7 +288,6 @@ export function createProposeTool(
 				toolCallId,
 				createdAt: now,
 				updatedAt: now,
-				style: styleKey(store.get().settings.customStyle),
 			};
 			store.change(state => {
 				state.entries[entry.id] = entry;

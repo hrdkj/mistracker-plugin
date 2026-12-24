@@ -5,7 +5,7 @@ import type { Entry, JobStatus, OperationName, SubjectLookRecord } from "../src/
 import { ICONS } from "../src/subject-icons.ts";
 import { mountLibrary } from "../src/library.ts";
 import { renderReview } from "../src/review.ts";
-import { CLOSED_SUBJECTS_KEY, LIBRARY_VIEW_KEY, REVIEW_OPEN_KEY } from "../src/review-fold.ts";
+import { REVIEW_OPEN_KEY } from "../src/review-fold.ts";
 import { refreshers } from "../src/ui-common.ts";
 
 class FakeClassList {
@@ -396,9 +396,6 @@ function matchesSelector(el: FakeElement, selector: string): boolean {
 	return false;
 }
 
-/** Buttons the library mounts once for its toolbar, whatever it shows. */
-const TOOLBAR_LABELS = new Set(["All subjects", "Show list", "Show boxes", "Expand all", "Collapse all"]);
-
 function makeEntry(overrides: Partial<Entry> = {}): Entry {
 	const id = overrides.id ?? "e1";
 	return {
@@ -423,11 +420,8 @@ function createHarness(
 	options: {
 		entries?: Entry[];
 		review?: Entry[];
-		outdated?: number;
 		job?: JobStatus | null;
 		reviewOpen?: boolean;
-		closedSubjects?: string[];
-		libraryView?: string;
 		intersectionObserver?: boolean;
 		longProblemIds?: string[];
 		onCall?: (name: OperationName, input: any) => any;
@@ -435,8 +429,6 @@ function createHarness(
 ) {
 	const doc = new FakeDocument({ intersectionObserver: options.intersectionObserver });
 	if (options.reviewOpen) doc.storage.set(REVIEW_OPEN_KEY, "1");
-	if (options.closedSubjects?.length) doc.storage.set(CLOSED_SUBJECTS_KEY, JSON.stringify(options.closedSubjects));
-	if (options.libraryView) doc.storage.set(LIBRARY_VIEW_KEY, options.libraryView);
 	const rootContainer = doc.createElement("div");
 	doc.body.append(rootContainer);
 
@@ -444,7 +436,6 @@ function createHarness(
 	const state = {
 		entries: [...(options.entries ?? [])],
 		review: [...(options.review ?? [])],
-		outdated: options.outdated ?? 0,
 		job: options.job ?? (null as JobStatus | null),
 		looks: [] as SubjectLookRecord[],
 	};
@@ -474,7 +465,6 @@ function createHarness(
 					subjects: subjectsOf(),
 					looks: [...state.looks],
 					review: [...state.review],
-					outdated: state.outdated,
 					job: state.job,
 				};
 			}
@@ -717,11 +707,11 @@ test("folded review section renders body items only when opened and preserves to
 	assert.equal(body.hidden, true);
 	assert.equal(body.children.length, 0);
 	assert.equal(h.counts.markdownMounts.length, 0);
-	// Only the library toolbar and the empty-library "Import from practice sessions" button are mounted; zero review buttons.
+	// Only the library's back button and the empty-library "Import from practice sessions" button are mounted; zero review buttons.
 	const initialButtons = h.counts.buttonMounts.length;
 	assert.deepEqual(
-		h.counts.buttonMounts.map(b => b.label).filter(label => !TOOLBAR_LABELS.has(label)),
-		["Import from practice sessions"],
+		h.counts.buttonMounts.map(b => b.label),
+		["All subjects", "Import from practice sessions"],
 	);
 
 	// Focus toggle and receive another draft while folded.
@@ -782,10 +772,9 @@ test("folded review section renders body items only when opened and preserves to
 	h.cleanup();
 });
 
-test("reuses subject group summary and Rename button, and auto-opens review when job adds items", async () => {
+test("reuses the subject heading and its Edit button, and auto-opens review when job adds items", async () => {
 	const e1 = makeEntry({ id: "e1", subject: "Algebra", concept: "C1" });
 	const jobRunning: JobStatus = {
-		kind: "import",
 		model: "Acme",
 		total: 2,
 		done: 1,
@@ -895,7 +884,7 @@ test("ignores stale list-entries responses that started before a local delete ac
 	await h.flush();
 
 	// Now list #2 resolves late with the stale snapshot still containing e1 as saved.
-	releaseFirstList({ entries: [e1], subjects: ["Math"], review: [], outdated: 0, job: null });
+	releaseFirstList({ entries: [e1], subjects: ["Math"], review: [], job: null });
 	await h.flush();
 
 	// The Undo row for e1 must still be visible (stale snapshot did not wipe recentlyDeleted).
@@ -905,99 +894,34 @@ test("ignores stale list-entries responses that started before a local delete ac
 	h.cleanup();
 });
 
-test("persisted collapsed subjects stay unmounted until opened, and clear rows when collapsed", async () => {
-	const entries = [
-		makeEntry({ id: "a1", subject: "Algebra", createdAt: "2026-03-01T10:00:00.000Z" }),
-		makeEntry({ id: "a2", subject: "Algebra", createdAt: "2026-03-01T09:00:00.000Z" }),
-		makeEntry({ id: "a3", subject: "Algebra", createdAt: "2026-03-01T08:00:00.000Z" }),
-		makeEntry({ id: "c1", subject: "Calculus", createdAt: "2026-03-01T11:00:00.000Z" }),
-		makeEntry({ id: "c2", subject: "Calculus", createdAt: "2026-03-01T07:00:00.000Z" }),
-	];
-	const h = createHarness({ entries, closedSubjects: ["Algebra"] });
-	await h.flush();
-
-	const groups = h.rootContainer.findAll(el => el.classList.contains("mt-group"));
-	assert.equal(groups.length, 2);
-	const [algebra, calculus] = groups;
-	assert.equal(algebra!.open, false);
-	assert.equal(algebra!.find(el => el.tagName === "tbody")!.children.length, 0);
-	assert.equal(calculus!.open, true);
-	assert.equal(calculus!.find(el => el.tagName === "tbody")!.children.length, 2);
-	// Only Calculus's 2 rows mounted (4 Markdown blocks each = 8).
-	assert.equal(h.counts.markdownMounts.length, 8);
-
-	// Live refresh while Algebra is closed keeps it unmounted.
-	h.emitChanged();
-	await h.flush();
-	assert.equal(algebra!.open, false);
-	assert.equal(algebra!.find(el => el.tagName === "tbody")!.children.length, 0);
-	assert.equal(h.counts.markdownMounts.length, 8);
-
-	// Open Algebra: its 3 rows mount immediately and storage updates.
-	algebra!.open = true;
-	algebra!.dispatch("toggle");
-	assert.equal(algebra!.find(el => el.tagName === "tbody")!.children.length, 3);
-	assert.equal(h.counts.markdownMounts.length, 20);
-	assert.deepEqual(JSON.parse(h.doc.storage.get(CLOSED_SUBJECTS_KEY)!), []);
-
-	// Collapse Calculus: its rows unmount, their scopes abort, and storage remembers it.
-	const calculusSignals = h.counts.markdownMounts.slice(0, 8).map(m => m.signal);
-	calculus!.open = false;
-	calculus!.dispatch("toggle");
-	assert.equal(calculus!.find(el => el.tagName === "tbody")!.children.length, 0);
-	assert.equal(
-		calculusSignals.every(s => s.aborted),
-		true,
-	);
-	assert.deepEqual(JSON.parse(h.doc.storage.get(CLOSED_SUBJECTS_KEY)!), ["Calculus"]);
-
-	h.cleanup();
-});
-
-test("search filters on entry data, mounts only matching rows in closed subjects, and restores fold state on clear", async () => {
+test("search shows only matching rows and subjects, and clearing it keeps an expanded problem", async () => {
 	const entries = [
 		makeEntry({ id: "a1", subject: "Algebra", concept: "Eigenvalue decomposition", createdAt: "2026-03-01T10:00:00.000Z" }),
 		makeEntry({ id: "a2", subject: "Algebra", concept: "Gaussian elimination", createdAt: "2026-03-01T09:00:00.000Z" }),
-		makeEntry({ id: "a3", subject: "Algebra", concept: "Determinant sign", createdAt: "2026-03-01T08:00:00.000Z" }),
 		makeEntry({ id: "c1", subject: "Calculus", concept: "Eigenvalue flow", problemStatement: "LONG: calculus problem", createdAt: "2026-03-01T11:00:00.000Z" }),
 		makeEntry({ id: "c2", subject: "Calculus", concept: "Chain rule", createdAt: "2026-03-01T07:00:00.000Z" }),
 	];
-	const h = createHarness({ entries, closedSubjects: ["Algebra"] });
+	const h = createHarness({ entries });
 	await h.flush();
-
 	const [algebra, calculus] = h.rootContainer.findAll(el => el.classList.contains("mt-group"));
+	const visibleRows = (group: FakeElement) => group.find(el => el.tagName === "tbody")!.children.filter(row => !row.hidden).length;
 	const c1Toggle = calculus!.find(el => el.classList.contains("mt-toggle"))!;
 	c1Toggle.click();
 	assert.equal(c1Toggle.textContent, "Show less");
-	assert.equal(h.counts.markdownMounts.length, 8);
 
 	const search = h.rootContainer.find(el => el.classList.contains("mt-search"))!;
 	search.value = "eigenvalue";
 	search.dispatch("input");
+	assert.deepEqual([visibleRows(algebra!), visibleRows(calculus!)], [1, 1]);
 
-	// Algebra auto-opens and mounts only the 1 matching entry (a1), not a2/a3.
-	assert.equal(algebra!.open, true);
-	assert.equal(algebra!.hidden, false);
-	const algebraTbody = algebra!.find(el => el.tagName === "tbody")!;
-	assert.equal(algebraTbody.children.length, 1);
-	assert.equal(h.counts.markdownMounts.length, 12);
-	// Simulated browser async toggle event after programmatic open must not overwrite persisted fold state.
-	algebra!.dispatch("toggle");
-	assert.deepEqual(JSON.parse(h.doc.storage.get(CLOSED_SUBJECTS_KEY)!), ["Algebra"]);
-
-	// Temporary query with no Calculus matches hides Calculus without losing c1's Show less state.
 	search.value = "gaussian";
 	search.dispatch("input");
-	assert.equal(calculus!.hidden, true);
-	assert.equal(algebraTbody.children.length, 1);
+	assert.deepEqual([algebra!.hidden, calculus!.hidden], [false, true]);
 
-	// Clear search via Escape: Algebra folds back and disposes its body; Calculus keeps Show less.
 	search.dispatch("keydown", { key: "Escape" });
-	assert.equal(algebra!.open, false);
-	assert.equal(algebraTbody.children.length, 0);
 	assert.equal(calculus!.hidden, false);
+	assert.deepEqual([visibleRows(algebra!), visibleRows(calculus!)], [2, 2]);
 	assert.equal(c1Toggle.textContent, "Show less");
-	assert.deepEqual(JSON.parse(h.doc.storage.get(CLOSED_SUBJECTS_KEY)!), ["Algebra"]);
 
 	h.cleanup();
 });
@@ -1070,7 +994,7 @@ test("falls back to batched hydration when IntersectionObserver is unavailable",
 	h.cleanup();
 });
 
-function boxesHarness(options: { stored?: string } = {}) {
+function boxesHarness() {
 	const recent = new Date(Date.now() - 60 * 60 * 1000).toISOString();
 	const entries = ["Physics", "Chemistry", "Maths"].flatMap((subject, s) =>
 		[0, 1, 2].map(i =>
@@ -1082,7 +1006,7 @@ function boxesHarness(options: { stored?: string } = {}) {
 			}),
 		),
 	);
-	const h = createHarness({ entries, libraryView: options.stored });
+	const h = createHarness({ entries });
 	const q = {
 		boxes: () => h.rootContainer.find(el => el.classList.contains("mt-subject-boxes"))!,
 		box: (subject: string) =>
@@ -1095,8 +1019,7 @@ function boxesHarness(options: { stored?: string } = {}) {
 				.find(group => group.find(el => el.classList.contains("mt-group-name"))?.textContent === subject)!,
 		rows: (subject: string) => q.group(subject).find(el => el.tagName === "tbody")!.children.length,
 		button: (label: string) => h.rootContainer.findAll(el => el.tagName === "button").find(b => b.textContent === label)!,
-		/** The toolbar item that holds a host button: button → slot → item. */
-		shown: (label: string) => !q.button(label).parentNode!.parentNode!.hidden,
+		toolbar: () => h.rootContainer.find(el => el.classList.contains("mt-library-toolbar"))!,
 	};
 	return { h, q };
 }
@@ -1117,24 +1040,20 @@ test("subject boxes open one subject at a time and park every table until then",
 		assert.equal(q.rows(subject), 0);
 	}
 	assert.equal(h.counts.markdownMounts.length, 0);
-	assert.equal(q.shown("Show list"), true);
-	assert.equal(q.shown("All subjects"), false);
-	assert.equal(q.shown("Expand all"), false);
+	assert.equal(q.toolbar().hidden, true);
 
-	// Open Physics: only its table shows, open, with focus on its header.
+	// Open Physics: only its table shows, with focus on its header.
 	q.box("Physics").click();
 	assert.equal(q.boxes().hidden, true);
 	assert.equal(q.group("Physics").hidden, false);
-	assert.equal(q.group("Physics").open, true);
 	assert.equal(q.rows("Physics"), 3);
 	assert.equal(q.group("Chemistry").hidden, true);
 	assert.equal(q.rows("Chemistry"), 0);
 	assert.equal(
 		h.doc.activeElement,
-		q.group("Physics").find(el => el.tagName === "summary"),
+		q.group("Physics").find(el => el.classList.contains("mt-group-head")),
 	);
-	assert.equal(q.shown("All subjects"), true);
-	assert.equal(q.shown("Show list"), false);
+	assert.equal(q.toolbar().hidden, false);
 
 	// A live refresh keeps the subject open.
 	h.emitChanged();
@@ -1142,7 +1061,7 @@ test("subject boxes open one subject at a time and park every table until then",
 	assert.equal(q.group("Physics").hidden, false);
 	assert.equal(q.boxes().hidden, true);
 
-	// Back to the boxes: the table unmounts, focus returns to its box, and no fold choice is stored.
+	// Back to the boxes: the table unmounts, and focus returns to its box.
 	const physicsSignals = h.counts.markdownMounts.map(m => m.signal);
 	q.button("All subjects").click();
 	assert.equal(q.boxes().hidden, false);
@@ -1153,7 +1072,6 @@ test("subject boxes open one subject at a time and park every table until then",
 		true,
 	);
 	assert.equal(h.doc.activeElement, q.box("Physics"));
-	assert.equal(h.doc.storage.has(CLOSED_SUBJECTS_KEY), false);
 
 	h.cleanup();
 });
@@ -1176,7 +1094,7 @@ test("search from the boxes lists matches in every subject, and clearing it retu
 			1,
 		);
 	}
-	assert.equal(q.shown("Show list"), false);
+	assert.equal(q.toolbar().hidden, true);
 
 	search.dispatch("keydown", { key: "Escape" });
 	assert.equal(q.boxes().hidden, false);
@@ -1186,55 +1104,25 @@ test("search from the boxes lists matches in every subject, and clearing it retu
 	h.cleanup();
 });
 
-test("the list view is remembered, and Expand all and Collapse all fold every subject", async () => {
-	const { h, q } = boxesHarness();
-	await h.flush();
-
-	q.button("Show list").click();
-	assert.equal(h.doc.storage.get(LIBRARY_VIEW_KEY), "list");
-	assert.equal(q.boxes().hidden, true);
-	assert.equal(q.group("Physics").hidden, false);
-	assert.equal(q.rows("Physics"), 3);
-	assert.equal(q.shown("Show boxes"), true);
-	assert.equal(q.shown("Expand all"), true);
-
-	q.button("Collapse all").click();
-	assert.deepEqual(JSON.parse(h.doc.storage.get(CLOSED_SUBJECTS_KEY)!).sort(), ["Chemistry", "Maths", "Physics"]);
-	assert.equal(q.group("Physics").open, false);
-	assert.equal(q.rows("Physics"), 0);
-
-	q.button("Expand all").click();
-	assert.deepEqual(JSON.parse(h.doc.storage.get(CLOSED_SUBJECTS_KEY)!), []);
-	assert.equal(q.group("Maths").open, true);
-	assert.equal(q.rows("Maths"), 3);
-
-	q.button("Show boxes").click();
-	assert.equal(h.doc.storage.get(LIBRARY_VIEW_KEY), "boxes");
-	assert.equal(q.boxes().hidden, false);
-	h.cleanup();
-
-	// A new view starts on the list the learner chose last.
-	const second = boxesHarness({ stored: "list" });
-	await second.h.flush();
-	assert.equal(second.q.boxes().hidden, true);
-	assert.equal(second.q.group("Chemistry").hidden, false);
-	second.h.cleanup();
-});
-
 test("a small library skips the boxes and shows its tables", async () => {
 	const entries = [makeEntry({ id: "p1", subject: "Physics" }), makeEntry({ id: "c1", subject: "Chemistry" }), makeEntry({ id: "c2", subject: "Chemistry" })];
 	const h = createHarness({ entries });
 	await h.flush();
 	const boxes = h.rootContainer.find(el => el.classList.contains("mt-subject-boxes"))!;
 	assert.equal(boxes.hidden, true);
-	const toolbar = h.rootContainer.find(el => el.classList.contains("mt-library-toolbar"))!;
-	const showBoxes = h.rootContainer.findAll(el => el.tagName === "button").find(b => b.textContent === "Show boxes")!;
-	assert.equal(showBoxes.parentNode!.parentNode!.hidden, true);
-	assert.equal(toolbar.hidden, false, "Expand all and Collapse all stay for two subjects");
+	const groups = h.rootContainer.findAll(el => el.classList.contains("mt-group"));
+	assert.deepEqual(
+		groups.map(group => [group.hidden, group.find(el => el.tagName === "tbody")!.children.length]),
+		[
+			[false, 2],
+			[false, 1],
+		],
+	);
+	assert.equal(h.rootContainer.find(el => el.classList.contains("mt-library-toolbar"))!.hidden, true);
 	h.cleanup();
 });
 
-test("Edit subject saves a chosen picture, colour or emoji, renames, and repaints the subject's mark", async () => {
+test("Edit subject saves a chosen picture and colour, renames, and repaints the subject's mark", async () => {
 	const calls: { name: string; input: any }[] = [];
 	const entries = [makeEntry({ id: "n1", subject: "Neuro" }), makeEntry({ id: "p1", subject: "Psychology" })];
 	const h = createHarness({
@@ -1291,31 +1179,29 @@ test("Edit subject saves a chosen picture, colour or emoji, renames, and repaint
 	assert.equal((neuroMark as any).innerHTML, ICONS.brain);
 	assert.equal(neuroMark.getAttribute("style"), "--mt-subject-hue: #f472b6");
 
-	// An emoji and a new name: rename first, then the look on the new name.
+	// A colour and a new name: rename first, then the look on the new name.
 	calls.length = 0;
 	editButton("Psychology").click();
-	const emoji = inDialog(el => el.classList.contains("mt-emoji-input"));
-	emoji.value = "🧠";
-	emoji.dispatch("input");
-	assert.equal(pick("First letter of the name").getAttribute("aria-pressed"), "false");
-	const name = inDialog(el => el.tagName === "input" && !el.classList.contains("mt-emoji-input"));
+	pick("Teal").click();
+	assert.equal(pick("First letter of the name").getAttribute("aria-pressed"), "true");
+	const name = inDialog(el => el.tagName === "input");
 	name.value = "Psych";
 	name.dispatch("input");
 	assert.equal(inDialog(el => el.classList.contains("mt-subject-preview")).find(el => el.classList.contains("mt-subject-box-name"))!.textContent, "Psych");
 	await save();
 	assert.deepEqual(calls, [
 		{ name: "rename-subject", input: { from: "Psychology", to: "Psych" } },
-		{ name: "set-subject-look", input: { subject: "Psych", look: { emoji: "🧠" } } },
+		{ name: "set-subject-look", input: { subject: "Psych", look: { color: "teal" } } },
 	]);
 	const psychMark = group("Psych").find(el => el.classList.contains("mt-group-icon"))!;
-	assert.equal(psychMark.textContent, "🧠");
-	assert.equal(psychMark.classList.contains("mt-subject-emoji"), true);
+	assert.equal(psychMark.textContent, "P");
+	assert.equal(psychMark.getAttribute("style"), "--mt-subject-hue: #2dd4bf");
 
 	// A rename alone leaves the look to the server.
 	calls.length = 0;
 	editButton("Neuro").click();
 	assert.equal(pick("Brain").getAttribute("aria-pressed"), "true", "the dialog opens on the saved look");
-	const rename = inDialog(el => el.tagName === "input" && !el.classList.contains("mt-emoji-input"));
+	const rename = inDialog(el => el.tagName === "input");
 	rename.value = "Neuroscience";
 	rename.dispatch("input");
 	await save();

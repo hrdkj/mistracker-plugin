@@ -1,20 +1,12 @@
-/** Library view: saved entries grouped by subject, as one box per subject or every table on one
- * page, with in-place Undo for deletions. */
+/** Library view: one box per subject, which opens that subject's table of saved entries, with
+ * in-place Undo for deletions. */
 import type { PluginFrontendContext } from "learnharness-plugin-api";
 import type { Entry, EntryFields, OperationOutput } from "./contract.ts";
 import { causeChip, el } from "./form.ts";
 import { type CommitField, isEditing, isFinishKey, isMenuOpen, liveCause, liveSubject, liveText } from "./live-field.ts";
 import { mountJobLine } from "./job-line.ts";
-import {
-	hasNewReviewItems,
-	readClosedSubjects,
-	readLibraryView,
-	readReviewOpen,
-	writeClosedSubjects,
-	writeLibraryView,
-	writeReviewOpen,
-} from "./review-fold.ts";
-import { createReviewSection, outdatedText } from "./review.ts";
+import { hasNewReviewItems, readReviewOpen, writeReviewOpen } from "./review-fold.ts";
+import { createReviewSection } from "./review.ts";
 import { entryMatches, searchTerms } from "./search.ts";
 import { createMark, createSubjectEditor, paintMark } from "./subject-editor.ts";
 import { subjectLook } from "./subject-icons.ts";
@@ -26,20 +18,15 @@ const ICON_OPEN = svg('<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 
 const ICON_EDIT = svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>');
 const ICON_DELETE = svg('<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/>');
 const ICON_BACK = svg('<path d="m15 18-6-6 6-6"/>');
-const ICON_BOXES = svg(
-	'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
-);
-const ICON_LIST = svg('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>');
-
 /** With fewer saved entries than this, or a single subject, boxes only add a click before the
- * table, so the library shows the list instead. */
+ * table, so the library shows the tables instead. */
 const BOXES_MIN_ENTRIES = 8;
 /** A subject box counts entries saved within this many days as new. */
 const RECENT_DAYS = 7;
 
 /** Matches the max-height of `.mt-clamp.mt-clamped` in styles.css (about 6 lines). */
 const PROBLEM_CLAMP_PX = 150;
-/** Rows hydrated synchronously per open render/toggle; the rest hydrate lazily near the viewport. */
+/** Rows hydrated synchronously per render; the rest hydrate lazily near the viewport. */
 const INITIAL_HYDRATE_COUNT = 20;
 const FALLBACK_BATCH_SIZE = 16;
 const VIEWPORT_BUFFER_MARGIN = "600px 0px";
@@ -55,18 +42,17 @@ interface RenderedRow {
 
 interface RenderedGroup {
 	subject: string;
-	element: HTMLDetailsElement;
-	summary: HTMLElement;
+	element: HTMLElement;
+	head: HTMLElement;
 	mark: HTMLElement;
 	lookKey: string;
 	count: HTMLElement;
-	summaryActions: HTMLElement;
+	actions: HTMLElement;
 	tbody: HTMLTableSectionElement;
 	scope: AbortController;
 	renameScope?: AbortController;
 	entries: Entry[];
 	rows: RenderedRow[];
-	lastOpen: boolean;
 }
 
 /** What render() put on screen, so the search filter can show and hide it without re-rendering. */
@@ -114,12 +100,11 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		}
 	})();
 	let reviewOpen = readReviewOpen(storage);
-	/** Review item ids when an import or rewrite job started; new drafts after it open the section. */
+	/** Review item ids when an import started; new drafts after it open the section. */
 	let reviewBeforeJob: Set<string> | undefined;
 	/** The job ended; the next load is the last one that may auto-open for it. */
 	let jobEnded = false;
-	const jobLine = mountJobLine(ctx, jobArea, signal, {
-		kinds: ["import", "rewrite"],
+	mountJobLine(ctx, jobArea, signal, {
 		showLast: false,
 		onJob: job => {
 			const running = !!job?.running;
@@ -130,8 +115,6 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 			render();
 		},
 	});
-	const closedSubjects = readClosedSubjects(storage);
-	let view = readLibraryView(storage);
 	/** The subject opened from its box. Not stored: the library opens on the boxes again. */
 	let selectedSubject: string | undefined;
 	let rendered: RenderedLibrary | undefined;
@@ -150,17 +133,11 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 	const loadingEl = el(doc, "p", "mt-muted", "Loading…");
 	const noMatch = el(doc, "p", "mt-muted");
 	let emptyState: { text: HTMLElement; actions: HTMLElement; scope: AbortController } | undefined;
-	let noticeState: { outdated: number; element: HTMLElement; scope: AbortController } | undefined;
 	const groupsBySubject = new Map<string, RenderedGroup>();
 	const rowsById = new Map<string, RenderedRow>();
 	const boxesBySubject = new Map<string, SubjectBox>();
 	const boxesEl = el(doc, "div", "mt-subject-boxes");
 	const toolbar = el(doc, "div", "mt-library-toolbar");
-	const backSlot = el(doc, "span", "mt-toolbar-item");
-	const showListSlot = el(doc, "span", "mt-toolbar-item");
-	const showBoxesSlot = el(doc, "span", "mt-toolbar-item");
-	const foldSlot = el(doc, "span", "mt-toolbar-item");
-	toolbar.append(backSlot, showListSlot, showBoxesSlot, foldSlot);
 
 	const reload = () => {
 		missedRefresh = false;
@@ -220,10 +197,6 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 									const result = await call(ctx, "rename-subject", { from: current, to: name });
 									const target = result.subject;
 									if (selectedSubject === current) selectedSubject = target;
-									if (closedSubjects.delete(current)) {
-										if (!data?.subjects.includes(target) || closedSubjects.has(target)) closedSubjects.add(target);
-										writeClosedSubjects(storage, closedSubjects);
-									}
 									current = target;
 								}
 								// An untouched look follows the rename on the server, and a merge keeps the target's.
@@ -588,28 +561,21 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		group.tbody.replaceChildren();
 	};
 
-	interface SyncBodyOptions {
-		searching: boolean;
-		matchingIds: ReadonlySet<string> | undefined;
-		syncBudget: { remaining: number };
-		onlyMatching: boolean;
-	}
-
-	const syncGroupBody = (group: RenderedGroup, opts: SyncBodyOptions, usedRowIds?: Set<string>) => {
-		const entries = opts.onlyMatching && opts.matchingIds ? group.entries.filter(entry => opts.matchingIds!.has(entry.id)) : group.entries;
+	/** `matchingIds` holds a search's matches; without a search every entry shows. */
+	const syncGroupBody = (group: RenderedGroup, matchingIds: ReadonlySet<string> | undefined, syncBudget: { remaining: number }, usedRowIds: Set<string>) => {
 		const rows: RenderedRow[] = [];
 		const pendingObserve: RenderedRow[] = [];
-		for (const entry of entries) {
-			const match = !opts.searching || !opts.matchingIds || opts.matchingIds.has(entry.id);
-			const withinInitialWindow = match && entry.status !== "deleted" && opts.syncBudget.remaining > 0;
-			if (withinInitialWindow) opts.syncBudget.remaining--;
+		for (const entry of group.entries) {
+			const match = !matchingIds || matchingIds.has(entry.id);
+			const withinInitialWindow = match && entry.status !== "deleted" && syncBudget.remaining > 0;
+			if (withinInitialWindow) syncBudget.remaining--;
 			const existing = rowsById.get(entry.id);
 			// A row the learner is typing in stays as it is; its fields save themselves.
 			if (existing?.hydrated && existing.entry.status === entry.status && existing.entry.subject === entry.subject && isEditing(existing.element)) {
 				existing.element.hidden = !match;
 				rows.push(existing);
 				pendingObserve.push(existing);
-				usedRowIds?.add(entry.id);
+				usedRowIds.add(entry.id);
 				continue;
 			}
 			if (existing && existing.entry.updatedAt === entry.updatedAt && existing.entry.status === entry.status && existing.entry.subject === entry.subject) {
@@ -620,7 +586,7 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 				}
 				rows.push(existing);
 				pendingObserve.push(existing);
-				usedRowIds?.add(entry.id);
+				usedRowIds.add(entry.id);
 				continue;
 			}
 			const wasHydrated = existing?.hydrated === true;
@@ -635,7 +601,7 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 			rowsById.set(entry.id, row);
 			rows.push(row);
 			pendingObserve.push(row);
-			usedRowIds?.add(entry.id);
+			usedRowIds.add(entry.id);
 		}
 		group.rows = rows;
 		reconcileChildren(
@@ -660,7 +626,7 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 	const openSubject = (subject: string) => {
 		selectedSubject = subject;
 		applyFilter();
-		groupsBySubject.get(subject)?.summary.focus();
+		groupsBySubject.get(subject)?.head.focus();
 	};
 
 	const closeSubject = () => {
@@ -670,30 +636,10 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		if (!subject) return;
 		const box = boxesBySubject.get(subject);
 		if (box && !boxesEl.hidden) box.element.focus();
-		else groupsBySubject.get(subject)?.summary.focus();
+		else groupsBySubject.get(subject)?.head.focus();
 	};
 
-	const setView = (next: typeof view) => {
-		view = next;
-		writeLibraryView(storage, next);
-		applyFilter();
-	};
-
-	const setAllFolded = (folded: boolean) => {
-		if (!rendered) return;
-		for (const group of rendered.groups) {
-			if (folded) closedSubjects.add(group.subject);
-			else closedSubjects.delete(group.subject);
-		}
-		writeClosedSubjects(storage, closedSubjects);
-		applyFilter();
-	};
-
-	button(ctx, backSlot, signal, { label: "All subjects", icon: ICON_BACK, variant: "ghost", onClick: closeSubject });
-	button(ctx, showListSlot, signal, { label: "Show list", icon: ICON_LIST, variant: "ghost", onClick: () => setView("list") });
-	button(ctx, showBoxesSlot, signal, { label: "Show boxes", icon: ICON_BOXES, variant: "ghost", onClick: () => setView("boxes") });
-	button(ctx, foldSlot, signal, { label: "Expand all", variant: "ghost", onClick: () => setAllFolded(false) });
-	button(ctx, foldSlot, signal, { label: "Collapse all", variant: "ghost", onClick: () => setAllFolded(true) });
+	button(ctx, toolbar, signal, { label: "All subjects", icon: ICON_BACK, variant: "ghost", onClick: closeSubject });
 
 	/** One box per subject with saved entries; boxes are reused so focus survives live refreshes. */
 	const syncBoxes = (bySubject: ReadonlyMap<string, Entry[]>, subjects: readonly string[]): number => {
@@ -817,60 +763,17 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 			let group = groupsBySubject.get(subject);
 			if (!group) {
 				const scope = childScope(signal);
-				const element = el(doc, "details", "mt-group");
-				const initialOpen = !closedSubjects.has(subject);
-				element.open = initialOpen;
-				const summary = el(doc, "summary", "mt-group-summary");
+				const element = el(doc, "section", "mt-group");
+				const head = el(doc, "div", "mt-group-head");
+				// Takes focus when its box opens it, so the keyboard and screen readers follow.
+				head.tabIndex = -1;
 				const groupCount = el(doc, "span", "mt-group-count");
-				const summaryActions = el(doc, "span", "mt-group-actions");
-				// A click inside <summary> would also toggle the group.
-				summaryActions.addEventListener("click", event => event.preventDefault(), { signal: scope.signal });
+				const actions = el(doc, "span", "mt-group-actions");
 				const mark = createMark(doc, "mt-group-icon", lookOf(subject));
-				summary.append(mark, el(doc, "span", "mt-group-name", subject), groupCount, summaryActions);
+				head.append(mark, el(doc, "h2", "mt-group-name", subject), groupCount, actions);
 				const { wrap, tbody } = createTable();
-				element.append(summary, wrap);
-				const created: RenderedGroup = {
-					subject,
-					element,
-					summary,
-					mark,
-					lookKey: lookKey(subject),
-					count: groupCount,
-					summaryActions,
-					tbody,
-					scope,
-					entries: [],
-					rows: [],
-					lastOpen: initialOpen,
-				};
-				element.addEventListener(
-					"toggle",
-					() => {
-						if (element.open === created.lastOpen) return;
-						created.lastOpen = element.open;
-						const terms = searchTerms(search.value);
-						const searching = terms.length > 0;
-						// While searching or showing one subject, groups are forced open; that must not overwrite the user's own choice.
-						if (!searching && !selectedSubject) {
-							if (element.open) closedSubjects.delete(subject);
-							else closedSubjects.add(subject);
-							writeClosedSubjects(storage, closedSubjects);
-						}
-						if (!element.open) {
-							clearGroupBody(created);
-							return;
-						}
-						const matchingIds = searching ? new Set(created.entries.filter(entry => entryMatches(entry, terms)).map(entry => entry.id)) : undefined;
-						syncGroupBody(created, {
-							searching,
-							matchingIds,
-							syncBudget: { remaining: INITIAL_HYDRATE_COUNT },
-							onlyMatching: searching && closedSubjects.has(subject),
-						});
-					},
-					{ signal: scope.signal },
-				);
-				group = created;
+				element.append(head, wrap);
+				group = { subject, element, head, mark, lookKey: lookKey(subject), count: groupCount, actions, tbody, scope, entries: [], rows: [] };
 				groupsBySubject.set(subject, group);
 			}
 			const key = lookKey(subject);
@@ -881,7 +784,7 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 			const canRename = data.subjects.includes(subject);
 			if (canRename && !group.renameScope) {
 				group.renameScope = childScope(group.scope.signal);
-				button(ctx, group.summaryActions, group.renameScope.signal, {
+				button(ctx, group.actions, group.renameScope.signal, {
 					label: "Edit subject",
 					icon: ICON_EDIT,
 					iconOnly: true,
@@ -893,7 +796,7 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 			} else if (!canRename && group.renameScope) {
 				group.renameScope.abort();
 				group.renameScope = undefined;
-				group.summaryActions.replaceChildren();
+				group.actions.replaceChildren();
 			}
 			group.entries = bySubject.get(subject)!;
 			groups.push(group);
@@ -912,7 +815,7 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		return { groups, noMatch, boxCount };
 	};
 
-	/** The only place that shows, hides, opens, mounts and counts rendered entries. */
+	/** The only place that shows, hides, mounts and counts rendered entries. */
 	const applyFilter = () => {
 		count.hidden = !rendered;
 		search.hidden = !rendered;
@@ -922,7 +825,7 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		if (selectedSubject && !rendered.groups.some(group => group.subject === selectedSubject)) selectedSubject = undefined;
 		const boxesAllowed = rendered.boxCount >= 2 && data.entries.length >= BOXES_MIN_ENTRIES;
 		// A search always lists matches from every subject; clearing it returns to the boxes or the subject.
-		const mode = searching ? "search" : selectedSubject ? "subject" : view === "boxes" && boxesAllowed ? "boxes" : "list";
+		const mode = searching ? "search" : selectedSubject ? "subject" : boxesAllowed ? "boxes" : "tables";
 		let matchingSaved = 0;
 		let anyMatch = false;
 		const usedRowIds = new Set<string>();
@@ -939,28 +842,11 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 					if (entry.status === "saved") groupSaved++;
 				}
 			}
-			const isClosedByUser = closedSubjects.has(group.subject);
-			const selected = mode === "subject" && group.subject === selectedSubject;
 			// Parked groups are off screen behind the boxes or another subject; their rows wait unmounted.
-			const parked = mode === "boxes" || (mode === "subject" && !selected);
-			const open = parked ? group.element.open : selected || (searching ? groupMatches || !isClosedByUser : !isClosedByUser);
+			const parked = mode === "boxes" || (mode === "subject" && group.subject !== selectedSubject);
 			group.element.hidden = parked || !groupMatches;
-			group.lastOpen = open;
-			if (group.element.open !== open) group.element.open = open;
-			if (parked || !open) {
-				clearGroupBody(group);
-			} else {
-				syncGroupBody(
-					group,
-					{
-						searching,
-						matchingIds,
-						syncBudget,
-						onlyMatching: searching && isClosedByUser,
-					},
-					usedRowIds,
-				);
-			}
+			if (parked) clearGroupBody(group);
+			else syncGroupBody(group, matchingIds, syncBudget, usedRowIds);
 			group.count.textContent = String(groupSaved);
 			matchingSaved += groupSaved;
 			anyMatch ||= groupMatches;
@@ -972,11 +858,7 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		}
 		count.textContent = searching ? `${matchingSaved} of ${data.entries.length}` : `${data.entries.length} saved`;
 		boxesEl.hidden = mode !== "boxes";
-		backSlot.hidden = mode !== "subject";
-		showListSlot.hidden = mode !== "boxes";
-		showBoxesSlot.hidden = mode !== "list" || !boxesAllowed;
-		foldSlot.hidden = mode !== "list" || rendered.groups.length < 2;
-		toolbar.hidden = backSlot.hidden && showListSlot.hidden && showBoxesSlot.hidden && foldSlot.hidden;
+		toolbar.hidden = mode !== "subject";
 		rendered.noMatch.hidden = anyMatch;
 		rendered.noMatch.textContent = `No mistakes match “${search.value.trim()}”.`;
 	};
@@ -992,38 +874,8 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		{ signal },
 	);
 
-	/** Imported drafts and rewrites waiting for review, and the offer to rewrite outdated entries. */
+	/** Imported drafts waiting for review. */
 	const renderReviewArea = () => {
-		const desired: Element[] = [];
-		if (data && data.outdated > 0 && !jobRunning) {
-			if (!noticeState || noticeState.outdated !== data.outdated) {
-				noticeState?.scope.abort();
-				const scope = childScope(signal);
-				const notice = el(doc, "div", "mt-card mt-notice");
-				notice.append(el(doc, "p", "mt-notice-text", outdatedText(data.outdated)));
-				const error = el(doc, "p", "mt-error");
-				const actions = el(doc, "div", "mt-actions");
-				notice.append(error, actions);
-				button(ctx, actions, scope.signal, {
-					label: `Suggest ${plural(data.outdated, "rewrite", "rewrites")}`,
-					variant: "outline",
-					onClick: async () => {
-						error.textContent = "";
-						try {
-							await call(ctx, "start-rewrite", {});
-							await jobLine.load(true);
-						} catch (failure) {
-							error.textContent = errorText(failure);
-						}
-					},
-				});
-				noticeState = { outdated: data.outdated, element: notice, scope };
-			}
-			desired.push(noticeState.element);
-		} else if (noticeState) {
-			noticeState.scope.abort();
-			noticeState = undefined;
-		}
 		const review = data
 			? reviewSection.update({
 					review: data.review,
@@ -1039,8 +891,7 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 					},
 				})
 			: undefined;
-		if (review) desired.push(review);
-		reconcileChildren(reviewArea, desired);
+		reconcileChildren(reviewArea, review ? [review] : []);
 	};
 
 	const render = () => {

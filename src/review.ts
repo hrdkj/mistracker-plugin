@@ -1,11 +1,9 @@
-/** Library section for entries waiting on the learner: imported drafts (edit in place, then
- * Save or Dismiss) and suggested rewrites of saved entries (edit the suggestion in place, then
- * Accept or Keep current). */
+/** Library section for imported drafts waiting on the learner: edit in place, then Save or Dismiss. */
 import type { PluginFrontendContext } from "learnharness-plugin-api";
-import { pickFields, type Entry, type EntryFields, type EntryOperation, type OperationInput } from "./contract.ts";
-import { el, renderFields } from "./form.ts";
+import type { Entry, EntryFields, EntryOperation, OperationInput } from "./contract.ts";
+import { el } from "./form.ts";
 import { type CommitField, isEditing, liveFields, saveAfterEdits } from "./live-field.ts";
-import { button, call, childScope, errorText, formatDate, plural, reconcileChildren } from "./ui-common.ts";
+import { button, call, childScope, errorText, formatDate, reconcileChildren } from "./ui-common.ts";
 
 export interface ReviewOptions {
 	review: Entry[];
@@ -29,11 +27,6 @@ export interface ReviewSection {
 }
 
 let sectionCount = 0;
-
-const rewriteFields = (entry: Entry): EntryFields => ({
-	...pickFields(entry),
-	...(entry.rewrite ? { concept: entry.rewrite.concept, whyHappened: entry.rewrite.whyHappened, howToAvoid: entry.rewrite.howToAvoid } : {}),
-});
 
 interface RenderedReviewItem {
 	entry: Entry;
@@ -109,40 +102,13 @@ export function createReviewSection(ctx: PluginFrontendContext, doc: Document, s
 			return card;
 		}
 
-		const isRewrite = entry.status === "saved" && !!entry.rewrite;
 		const head = el(doc, "div", "mt-review-head");
 		const source = entry.sessionTitle ? ` from “${entry.sessionTitle}”` : "";
-		head.append(el(doc, "span", "mt-card-title", isRewrite ? "Suggested rewrite" : `Imported${source}`));
+		head.append(el(doc, "span", "mt-card-title", `Imported${source}`));
 		const date = formatDate(entry.createdAt);
-		if (date && !isRewrite) head.append(el(doc, "span", "mt-muted", date));
+		if (date) head.append(el(doc, "span", "mt-muted", date));
 		if (entry.chatId) button(ctx, head, itemSignal, { label: "Open session", variant: "link", onClick: () => ctx.app.openSession(getEntry().chatId) });
 		card.append(head);
-
-		if (isRewrite) {
-			/** Changes to the suggestion stay here until Accept, which applies them with it. */
-			const edits: Partial<EntryFields> = {};
-			const compare = el(doc, "div", "mt-compare");
-			const current = el(doc, "div", "mt-compare-column");
-			current.append(el(doc, "div", "mt-field-label", "Current"), renderFields(doc, pickFields(entry), markdown));
-			const suggested = el(doc, "div", "mt-compare-column");
-			const commit: CommitField = (key, value) => {
-				edits[key] = value;
-			};
-			suggested.append(
-				el(doc, "div", "mt-field-label", "Suggested · click to change"),
-				liveFields(ctx, doc, rewriteFields(entry), { subjects: currentOptions.subjects, commit, signal: itemSignal }),
-			);
-			compare.append(current, suggested);
-			card.append(compare, error);
-			const actions = el(doc, "div", "mt-actions");
-			card.append(actions);
-			button(ctx, actions, itemSignal, {
-				label: "Accept",
-				onClick: () => saveAfterEdits(() => run("accept-rewrite", { id: getEntry().id, ...(Object.keys(edits).length ? { edits } : {}) })),
-			});
-			button(ctx, actions, itemSignal, { label: "Keep current", variant: "ghost", onClick: () => run("dismiss-rewrite", { id: getEntry().id }) });
-			return card;
-		}
 
 		/** Saves each change on the draft as it is made, so it keeps if the library reloads. */
 		const commit: CommitField = (key, value) =>
@@ -188,13 +154,7 @@ export function createReviewSection(ctx: PluginFrontendContext, doc: Document, s
 				desired.push(existing.element);
 				continue;
 			}
-			if (
-				existing &&
-				existing.dismissed === dismissed &&
-				existing.entry.updatedAt === entry.updatedAt &&
-				existing.entry.status === entry.status &&
-				existing.entry.rewrite?.createdAt === entry.rewrite?.createdAt
-			) {
+			if (existing && existing.dismissed === dismissed && existing.entry.updatedAt === entry.updatedAt && existing.entry.status === entry.status) {
 				existing.entry = entry;
 				desired.push(existing.element);
 				continue;
@@ -263,8 +223,4 @@ export function createReviewSection(ctx: PluginFrontendContext, doc: Document, s
 
 export function renderReview(ctx: PluginFrontendContext, doc: Document, signal: AbortSignal, options: ReviewOptions): HTMLElement | undefined {
 	return createReviewSection(ctx, doc, signal, options).update(options);
-}
-
-export function outdatedText(count: number): string {
-	return `${plural(count, "saved entry was", "saved entries were")} written with older writing rules or a different writing style. Mistracker can suggest a rewrite for each, one model request per entry; you review every change before it applies.`;
 }

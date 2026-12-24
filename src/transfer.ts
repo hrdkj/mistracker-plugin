@@ -10,11 +10,9 @@ import {
 	type EntryFields,
 	type ImportedSetting,
 	type ImportResult,
-	type Rewrite,
 	type Settings,
 	type SubjectLookRecord,
 } from "./contract.ts";
-import { checkRewrite } from "./drafting.ts";
 import { isExpired, savedEntries, savedSubjects, type ImportRecord, type StoreState } from "./store.ts";
 import { asRecord, errorText, isRecord } from "./util.ts";
 
@@ -87,13 +85,6 @@ function isoDate(value: unknown, fallback: string): string {
 	return typeof value === "string" && !Number.isNaN(Date.parse(value)) ? value : fallback;
 }
 
-/** A suggested rewrite still waiting for review; absent or unusable without the style it was written in. */
-function parseRewrite(value: unknown, stamp: string): Rewrite | undefined {
-	const input = asRecord(value);
-	if (typeof input.style !== "string" || !input.style) return undefined;
-	return { ...checkRewrite(input), style: input.style, createdAt: isoDate(input.createdAt, stamp) };
-}
-
 /** Parse and validate an export without changing anything; throws on any invalid entry. */
 export function parseJsonExport(raw: string, now = new Date()): ImportFile {
 	let data: unknown;
@@ -115,10 +106,8 @@ export function parseJsonExport(raw: string, now = new Date()): ImportFile {
 		if (seen.has(id)) throw new Error(`${name} repeats an id. Nothing was imported.`);
 		seen.add(id);
 		let fields: EntryFields;
-		let rewrite: Rewrite | undefined;
 		try {
 			fields = validateFields(input);
-			if (status === "saved") rewrite = parseRewrite(input.rewrite, stamp);
 		} catch (error) {
 			throw new Error(`${name}: ${errorText(error)} Nothing was imported.`);
 		}
@@ -135,8 +124,6 @@ export function parseJsonExport(raw: string, now = new Date()): ImportFile {
 			createdAt,
 			updatedAt,
 			...(input.origin === "import" ? { origin: "import" as const } : {}),
-			...(typeof input.style === "string" && input.style ? { style: input.style } : {}),
-			...(rewrite ? { rewrite } : {}),
 		} satisfies Entry;
 	};
 	return {
@@ -157,15 +144,16 @@ function parseSettings(value: unknown): Settings {
 	}
 }
 
-/** A look this copy can't show, such as a picture added in a newer version, is left out: the
- * subject then keeps its default look, which is no reason to refuse the entries. */
+/** A look this copy can't show, such as a picture added in a newer version or an emoji from
+ * 0.5.0, is left out: the subject then keeps its default look, which is no reason to refuse the entries. */
 function parseLooks(value: unknown): SubjectLookRecord[] {
 	const looks = new Map<string, SubjectLookRecord>();
 	for (const item of Array.isArray(value) ? value : []) {
-		const { subject: name, ...look } = asRecord(item);
+		const { subject: name, emoji: _emoji, ...input } = asRecord(item);
 		try {
 			const subject = validateSubject(name);
-			looks.set(subject, { subject, ...validateSubjectLook(look) });
+			const look = validateSubjectLook(input);
+			if (look.icon || look.color) looks.set(subject, { subject, ...look });
 		} catch {}
 	}
 	return [...looks.values()];

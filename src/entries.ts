@@ -1,19 +1,7 @@
 /** Operations on saved entries and proposals: status changes, edits, subjects, export and import. */
-import {
-	mergeFields,
-	pickFields,
-	validateSubject,
-	validateSubjectLook,
-	type Entry,
-	type EntryFields,
-	type EntryStatus,
-	type Handlers,
-	type RewriteFields,
-} from "./contract.ts";
+import { mergeFields, pickFields, validateSubject, validateSubjectLook, type Entry, type EntryFields, type EntryStatus, type Handlers } from "./contract.ts";
 import { renameSubject, savedSubjects, setSubjectLook, type Store } from "./store.ts";
 import { exportJson, exportMarkdown, mergeImport, parseJsonExport } from "./transfer.ts";
-
-const REWRITE_KEYS = ["concept", "whyHappened", "howToAvoid"] as const satisfies readonly (keyof RewriteFields)[];
 
 /** Undo: a dismissed proposal returns to pending, a deleted entry returns to saved. */
 const RESTORED: Partial<Record<EntryStatus, EntryStatus>> = { dismissed: "pending", deleted: "saved" };
@@ -59,21 +47,11 @@ export function entryOperations(store: Store, notify: () => void, applyStyle: ()
 		"dismiss-proposal": input => move(entryOf(store, input.id, "pending"), "dismissed"),
 
 		/** Edits a saved entry, or a proposal or imported draft before it is saved, so edits made
-		 * in place keep while the learner decides. Changing the text drops a suggested rewrite:
-		 * it was written from the old text, and accepting it would replace the learner's edit. */
+		 * in place keep while the learner decides. */
 		"update-entry": input => {
 			const entry = entryOf(store, input.id);
 			if (entry.status !== "saved" && entry.status !== "pending") throw new Error(`That entry is already ${entry.status}.`);
-			const fields = mergeFields(pickFields(entry), input.edits);
-			const textChanged = REWRITE_KEYS.some(key => fields[key] !== entry[key]);
-			const next = store.change(state => {
-				const { rewrite, ...rest } = state.entries[entry.id]!;
-				const edited: Entry = { ...rest, ...fields, ...(rewrite && !textChanged ? { rewrite } : {}), updatedAt: new Date().toISOString() };
-				state.entries[entry.id] = edited;
-				return edited;
-			});
-			notify();
-			return { entry: next };
+			return move(entry, entry.status, mergeFields(pickFields(entry), input.edits));
 		},
 
 		"delete-entry": input => move(entryOf(store, input.id, "saved"), "deleted"),
@@ -83,40 +61,6 @@ export function entryOperations(store: Store, notify: () => void, applyStyle: ()
 			const status = Object.hasOwn(RESTORED, entry.status) ? RESTORED[entry.status] : undefined;
 			if (!status) throw new Error(`That entry is ${entry.status} and cannot be restored.`);
 			return move(entry, status);
-		},
-
-		/** Accept a suggested rewrite, optionally with the learner's own edits. */
-		"accept-rewrite": input => {
-			const entry = entryOf(store, input.id, "saved");
-			const rewrite = entry.rewrite;
-			if (!rewrite) throw new Error("That entry has no suggested rewrite.");
-			const fields = mergeFields(
-				{ ...pickFields(entry), concept: rewrite.concept, whyHappened: rewrite.whyHappened, howToAvoid: rewrite.howToAvoid },
-				input.edits,
-			);
-			const updated = store.change(state => {
-				const { rewrite: _done, ...rest } = state.entries[entry.id]!;
-				const next: Entry = { ...rest, ...fields, style: rewrite.style, updatedAt: new Date().toISOString() };
-				state.entries[entry.id] = next;
-				return next;
-			});
-			notify();
-			return { entry: updated };
-		},
-
-		/** Keep the entry's text; it then counts as reviewed for the rewrite's style. */
-		"dismiss-rewrite": input => {
-			const entry = entryOf(store, input.id, "saved");
-			const rewrite = entry.rewrite;
-			if (!rewrite) throw new Error("That entry has no suggested rewrite.");
-			const kept = store.change(state => {
-				const { rewrite: _done, ...rest } = state.entries[entry.id]!;
-				const next: Entry = { ...rest, style: rewrite.style };
-				state.entries[entry.id] = next;
-				return next;
-			});
-			notify();
-			return { entry: kept };
 		},
 
 		/** Rename a subject on every entry; renaming to an existing subject merges them. */

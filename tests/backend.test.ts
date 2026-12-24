@@ -395,33 +395,26 @@ test("a subject's chosen look is saved, validated, follows a rename and gives wa
 	assert.deepEqual((await call("list-entries")).looks, []);
 
 	assert.deepEqual(await call("set-subject-look", { subject: "Neuro", look: { icon: "brain", color: "pink" } }), { look: { icon: "brain", color: "pink" } });
-	assert.deepEqual(await call("set-subject-look", { subject: "Psychology", look: { emoji: " 🧠 " } }), { look: { emoji: "🧠" } });
+	assert.deepEqual(await call("set-subject-look", { subject: "Psychology", look: { color: "teal" } }), { look: { color: "teal" } });
 	assert.deepEqual((await call("list-entries")).looks, [
 		{ subject: "Neuro", icon: "brain", color: "pink" },
-		{ subject: "Psychology", emoji: "🧠" },
+		{ subject: "Psychology", color: "teal" },
 	]);
 
 	await assert.rejects(async () => call("set-subject-look", { subject: "Neuro", look: { icon: "unicorn" } }), /Choose one of the pictures shown/);
 	await assert.rejects(async () => call("set-subject-look", { subject: "Neuro", look: { color: "toString" } }), /Choose one of the colours shown/);
-	await assert.rejects(async () => call("set-subject-look", { subject: "Neuro", look: { icon: "brain", emoji: "🧠" } }), /not both/);
-	await assert.rejects(async () => call("set-subject-look", { subject: "Neuro", look: { emoji: "abc" } }), /one or two characters/);
 	await assert.rejects(async () => call("set-subject-look", { subject: "Neuro", look: { shape: "round" } }), /Unknown field: shape/);
 	await assert.rejects(async () => call("set-subject-look", { subject: "Chemistry", look: {} }), /no longer exists/);
-	assert.deepEqual(
-		await call("set-subject-look", { subject: "Neuro", look: { emoji: "👩‍🔬" } }),
-		{ look: { emoji: "👩‍🔬" } },
-		"one emoji may span many code points",
-	);
 
 	// A rename carries the look; merging into a subject with its own look keeps the target's.
 	await call("set-subject-look", { subject: "Neuro", look: { icon: "brain" } });
 	await call("rename-subject", { from: "Neuro", to: "Neuroscience" });
 	assert.deepEqual((await call("list-entries")).looks, [
-		{ subject: "Psychology", emoji: "🧠" },
+		{ subject: "Psychology", color: "teal" },
 		{ subject: "Neuroscience", icon: "brain" },
 	]);
 	await call("rename-subject", { from: "Neuroscience", to: "Psychology" });
-	assert.deepEqual((await call("list-entries")).looks, [{ subject: "Psychology", emoji: "🧠" }]);
+	assert.deepEqual((await call("list-entries")).looks, [{ subject: "Psychology", color: "teal" }]);
 
 	// An empty look goes back to the guess from the name.
 	await call("set-subject-look", { subject: "Psychology", look: {} });

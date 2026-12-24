@@ -23,7 +23,7 @@ When a LearnHarness **practice agent** concludes a problem and spots a real gap 
 | **In-session proposals** | Captures the concept, *why* your reasoning slipped, and *how to avoid* it right below the concluded problem |
 | **Actionable causes** | Color-coded tags separate wrong ideas, recall slips, wrong steps, and clunkier correct methods |
 | **Live inline editing** | Click any title, note, subject, or cause to edit Markdown and LaTeX right where you read it |
-| **Subject library** | Organized subject boxes, folded lists, instant multi-word search, and customizable subject icons |
+| **Subject library** | A box for each subject, instant multi-word search, and customizable subject icons |
 | **Past sessions & backups** | Import missed problems from older sessions, customize the writing style, and export to Markdown or JSON |
 
 ## Why track mistakes?
@@ -56,15 +56,16 @@ While you practice, the agent stays quiet for minor slips and steps in only when
 
 Each card drafts the concept, subject, cause, **Why it happened**, and **How to avoid** (with full Markdown, LaTeX math, and code highlighting). Click **Save** to file it, **Dismiss** to skip it, or click any line on the card to rewrite it in your own words first—clicking **Save** keeps your edits, and **Dismiss** leaves an **Undo** link on the card for 7 days. The agent never breaks flow to talk about the tracker unless you ask.
 
+Cards appear in **practice** sessions only; teaching sessions don't propose them yet.
+
 <p align="center">
   <img src="docs/session-card.png" alt="A proposed mistake card inside a LearnHarness practice session">
 </p>
 
 ### 2. Organized by subject, tagged by fix
 
-Open **Mistracker** in the sidebar to see your saved mistakes grouped by subject. Each box displays its subject's custom icon, emoji, or initial on a distinct color, along with new additions from the past week. With only one subject or fewer than eight saved mistakes, the library skips the boxes and shows the table directly.
+Open **Mistracker** in the sidebar to see your saved mistakes grouped by subject. Each box displays its subject's icon or initial on a distinct color, along with new additions from the past week. Click a box to open that subject's table, and **All subjects** to go back. With only one subject or fewer than eight saved mistakes, the library skips the boxes and shows the tables directly.
 
-- **Switch views freely.** Use **Show list** and **Show boxes** to toggle between cards and an expanded multi-subject view, or fold subjects with **Expand all** and **Collapse all** (your browser remembers your layout).
 - **Search everywhere at once.** **Search mistakes** matches every word you type—in any order—across concepts, problem statements, notes, causes, and LaTeX source.
 - **Jump back to the context.** Long problem statements clip cleanly with **Show more**, and each row's **Open session** button takes you straight back to the practice chat where the mistake happened.
 
@@ -83,10 +84,10 @@ Every entry carries one of seven causes, tinted by the kind of repair it needs:
   <img src="docs/library.png" alt="Inside a subject table showing color-coded causes, code, LaTeX math, and row actions">
 </p>
 
-Click the pencil on any subject heading to open **Edit subject**: rename a subject (or type an existing subject's name to merge two together), pick a built-in icon or custom emoji, and choose a color. Choosing the first picture (the subject's first letter) and the first swatch returns to defaults.
+Click the pencil on any subject heading to open **Edit subject**: rename a subject (or type an existing subject's name to merge two together), pick a built-in icon, and choose a color. Choosing the first picture (the subject's first letter) and the first swatch returns to defaults.
 
 <p align="center">
-  <img src="docs/edit-subject.png" alt="Edit subject dialog for picking an icon, emoji, color, or merging subjects" width="760">
+  <img src="docs/edit-subject.png" alt="Edit subject dialog for picking an icon, a color, or merging subjects" width="760">
 </p>
 
 ### 3. Edit in place
@@ -119,11 +120,10 @@ The agent never looks at your saved mistakes unless you ask, so ordinary practic
 
 Open **Settings → Community plugins → Mistracker** to tailor how entries are written, catch up on older sessions, or export your library:
 
-- **Writing style:** Add custom instructions for length, tone, language, or checks to include after the built-in format rules (**Show the default writing rules**). Click **Save style** to apply it to future sessions, imports, and rewrites (**Reset to default** stages a reset with an **Undo** until you save).
+- **Writing style:** Add custom instructions for length, tone, language, or checks to include after the built-in format rules (**Show the default writing rules**). Click **Save style** to apply it to future sessions and imports; entries you already saved stay as they are (**Reset to default** stages a reset with an **Undo** until you save).
 - **Import from practice sessions:** Click **Find problems** to scan past sessions for concluded problems with real gaps that don't have an entry yet, then **Draft N entries** to generate candidates in **To review**. Each problem is drafted at most once, and nothing is saved until you click **Save** (imported drafts stay until reviewed). If three requests in a row fail, for example because a key is wrong, the import stops; click **Find problems** again to draft the rest.
-- **Rewrites:** Whenever you change your **Writing style** or a release updates the built-in writing rules, Mistracker offers **Suggest N rewrites** for older saved entries, letting you inspect changes side by side and pick **Accept** or **Keep current**.
-- **Drafting model:** Pick a dedicated model for imports and rewrites, or leave it on **Use default** to follow your LearnHarness conversation default (falling back to your **Cheap** model slot if unset). Each drafted or rewritten entry makes one model request.
-- **Export & import:** **Export Markdown** produces a clean study sheet grouped by subject that you can read before an exam or paste into an AI to quiz you. **Export JSON** saves a complete backup: saved entries, drafts and rewrites you haven't decided on, subject icons and colors, your writing style and drafting model, and which past problems were already checked. Only dismissed and deleted entries are left out. **Import JSON** adds what's missing and updates entries only when the backup has newer edits, so it never replaces a writing style, model or subject look you already chose here.
+- **Drafting model:** Pick a dedicated model for imports, or leave it on **Use default** to follow your LearnHarness conversation default (falling back to your **Cheap** model slot if unset). Each problem it drafts makes one model request.
+- **Export & import:** **Export Markdown** produces a clean study sheet grouped by subject that you can read before an exam or paste into an AI to quiz you. **Export JSON** saves a complete backup: saved entries, drafts you haven't decided on, subject icons and colors, your writing style and drafting model, and which past problems were already checked. Only dismissed and deleted entries are left out. **Import JSON** adds what's missing and updates entries only when the backup has newer edits, so it never replaces a writing style, model or subject look you already chose here.
 
 *Screenshots use curated practice sessions in LearnHarness's default dark theme.*
 
@@ -163,20 +163,7 @@ npm run install-dev    # copies dist/ into ../learnharness/data/plugins/mistrack
 npm run package        # writes release/mistracker-<version>.zip
 ```
 
-`install-dev` respects `LH_DATA_DIR`. Restart LearnHarness after installing changes, as plugins are loaded at startup. When modifying `WRITING_RULES` in [`src/instructions.ts`](src/instructions.ts), bump `WRITING_FORMAT` in [`src/contract.ts`](src/contract.ts) so older entries are offered rewrites.
-
-## Known limits
-
-- **Practice sessions only:** Teaching sessions (`probe → plan → teach`) do not propose mistake cards and cannot read your saved mistakes.
-- **Text-only problems:** Entries store the problem statement text without attached images.
-- **Transcript separation:** Saving or dismissing edits Mistracker's own data; the original tool result remains unchanged in the session transcript.
-- **No spaced repetition:** Flashcard scheduling is not built in yet.
-
-## Ideas
-
-- Image attachments once the host exposes plugin file storage.
-- Flashcard generation directly from saved entries.
-- Pick mistakes in the library and start a practice session on just those.
+`install-dev` respects `LH_DATA_DIR`. Restart LearnHarness after installing changes, as plugins are loaded at startup.
 
 ## License
 

@@ -190,18 +190,3 @@ export function findMissedProblems(session: SessionRecord): MissedProblem[] {
 	}
 	return found;
 }
-
-/** The problem an entry came from: its toolCallId is a conclude call (imported drafts) or a
- * propose_mistake call (agent proposals), which follows its problem's conclude. */
-export function problemForEntry(session: SessionRecord, toolCallId: string): ProblemContext | undefined {
-	const list = session.messages as readonly Message[];
-	const results = resultsById(list);
-	const at = list.findIndex(message => blocksOf(message).some(block => block?.type === "toolCall" && block.id === toolCallId));
-	if (at < 0) return undefined;
-	const conclusion = conclusions(list, results)
-		.filter(item => item.index <= at)
-		.at(-1);
-	if (!conclusion || (conclusion.callId !== toolCallId && list.slice(conclusion.index + 1, at + 1).some(message => posesIn(message, results))))
-		return undefined;
-	return contextOf(session, list, results, conclusion);
-}

@@ -22,7 +22,7 @@ function download(doc: Document, file: ExportFile, type: string): void {
  * a "default". Throws when no model can be used. */
 export function modelText(view: ModelChoice, chosen: boolean): string {
 	if (!view.model) throw new Error(view.modelError ?? "No model is available.");
-	return chosen ? `Using ${view.model}.` : `No model chosen. Imports and rewrites use ${view.model}, from your LearnHarness settings.`;
+	return chosen ? `Using ${view.model}.` : `No model chosen. Imports use ${view.model}, from your LearnHarness settings.`;
 }
 
 /** What an import added and filled in, and which of the learner's own settings it left alone. */
@@ -97,7 +97,7 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 
 	const writing = section(
 		"Writing style",
-		"How entries are written: tone, length, language, or anything to always include. Applies to new proposals, imports and rewrites. Leave empty for the default rules.",
+		"How entries are written: tone, length, language, or anything to always include. Applies to new proposals and imports; saved entries stay as they are. Leave empty for the default rules.",
 	);
 	const runWriting = runner(writing);
 	const styleInput = el(doc, "textarea", "mt-input mt-textarea mt-style-input");
@@ -126,14 +126,10 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 			const result = await call(ctx, "save-settings", { customStyle: styleInput.value });
 			savedStyle = styleInput.value = result.settings.customStyle;
 			showUndo(null);
-			const base = result.settings.customStyle ? "Saved. New proposals, imports and rewrites follow your style." : "Saved. Entries use the default rules.";
-			const outdated = result.outdated
-				? ` ${plural(result.outdated, "saved entry was", "saved entries were")} written in another style; you can rewrite them from the Mistracker library.`
-				: "";
-			return base + outdated;
+			return result.settings.customStyle ? "Saved. New proposals and imports follow your style." : "Saved. New entries use the default rules.";
 		});
-	/** Only clears the box: saving an empty style marks every entry written in your style
-	 * as outdated, so that waits for Save, and Undo brings the text back until then. */
+	/** Only clears the box: the saved style may be long and hand-written, so dropping it waits
+	 * for Save, and Undo brings the text back until then. */
 	const resetStyle = () => {
 		if (styleInput.disabled) return;
 		writing.error.textContent = "";
@@ -160,7 +156,7 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 	control(undoSlot, { label: "Undo", variant: "ghost", onClick: undoReset });
 	showUndo(null);
 
-	const model = section("Drafting model", "Imports and rewrites use this model, one request per entry. Requests can cost money on paid connections.", true);
+	const model = section("Drafting model", "Imports use this model, one request per problem. Requests can cost money on paid connections.", true);
 	const runModel = runner(model);
 	const pickerSlot = el(doc, "div", "mt-model-picker");
 	model.actions.append(pickerSlot);
@@ -197,7 +193,6 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 	importing.status.before(confirm);
 	let confirmScope = childScope(signal);
 	const job = mountJobLine(ctx, importing.box, signal, {
-		kinds: ["import"],
 		showLast: true,
 		onJob: current => {
 			if (current?.running) confirm.hidden = true;

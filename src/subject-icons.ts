@@ -1,4 +1,4 @@
-/** How a subject is drawn in the library: the picture or emoji and colour the learner chose,
+/** How a subject is drawn in the library: the picture and colour the learner chose,
  * or the name's first letter on a colour picked from the name. */
 import { SUBJECT_COLORS, type SubjectColor, type SubjectIcon, type SubjectLook } from "./contract.ts";
 
@@ -6,10 +6,8 @@ import { SUBJECT_COLORS, type SubjectColor, type SubjectIcon, type SubjectLook }
 export interface ResolvedLook {
 	/** Trusted SVG markup, or undefined when the mark shows `text` instead. */
 	icon: string | undefined;
-	/** The learner's emoji, or the name's first letter or digit when there is no picture. */
+	/** The name's first letter or digit. */
 	text: string;
-	/** True when `text` is the learner's emoji rather than a monogram. */
-	emoji: boolean;
 	/** A CSS colour the stylesheet mixes with the theme's own colours. */
 	hue: string;
 }
@@ -115,13 +113,11 @@ function hash(text: string): number {
 
 export const defaultColor = (subject: string): SubjectColor => DEFAULT_COLORS[hash(subject.trim().toLowerCase()) % DEFAULT_COLORS.length]!;
 
-/** The subject's mark: the learner's picture or emoji, else the name's first letter, on their
+/** The subject's mark: the learner's picture, else the name's first letter, on their
  * colour or the name's default. Ids this copy doesn't know (saved by a newer version) count as no choice. */
 export function subjectLook(subject: string, choice: SubjectLook = {}): ResolvedLook {
 	const color = choice.color && Object.hasOwn(SUBJECT_COLORS, choice.color) ? choice.color : defaultColor(subject);
 	const hue = SUBJECT_COLORS[color];
-	if (choice.emoji) return { icon: undefined, text: choice.emoji, emoji: true, hue };
 	const icon = choice.icon && Object.hasOwn(ICONS, choice.icon) ? ICONS[choice.icon] : undefined;
-	const monogram = (subject.match(/[\p{L}\p{N}]/u)?.[0] ?? "?").toUpperCase();
-	return { icon, text: monogram, emoji: false, hue };
+	return { icon, text: (subject.match(/[\p{L}\p{N}]/u)?.[0] ?? "?").toUpperCase(), hue };
 }

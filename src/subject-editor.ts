@@ -1,4 +1,4 @@
-/** The Edit subject form: name, picture (built-in or emoji) and colour, with a live preview. */
+/** The Edit subject form: name, picture and colour, with a live preview. */
 import { FIELD_LIMITS, SUBJECT_COLORS, SUBJECT_ICONS, type SubjectColor, type SubjectIcon, type SubjectLook } from "./contract.ts";
 import { el } from "./form.ts";
 import { ICONS, defaultColor, subjectLook, type ResolvedLook } from "./subject-icons.ts";
@@ -6,8 +6,7 @@ import { ICONS, defaultColor, subjectLook, type ResolvedLook } from "./subject-i
 /** Draw a resolved look into a mark element, replacing what it showed before. */
 export function paintMark(mark: HTMLElement, look: ResolvedLook): void {
 	mark.setAttribute("style", `--mt-subject-hue: ${look.hue}`);
-	mark.classList.toggle("mt-subject-monogram", !look.icon && !look.emoji);
-	mark.classList.toggle("mt-subject-emoji", look.emoji);
+	mark.classList.toggle("mt-subject-monogram", !look.icon);
 	if (look.icon) mark.innerHTML = look.icon;
 	else mark.textContent = look.text;
 }
@@ -34,7 +33,6 @@ export function createSubjectEditor(
 	options: { subject: string; look: SubjectLook; others: readonly string[] },
 ): SubjectEditor {
 	let icon: SubjectIcon | undefined = options.look.icon;
-	let emoji = options.look.emoji ?? "";
 	let color: SubjectColor | undefined = options.look.color;
 	let lookChanged = false;
 	const box = el(doc, "div", "mt-subject-editor");
@@ -74,8 +72,6 @@ export function createSubjectEditor(
 			"click",
 			() => {
 				icon = key === "default" ? undefined : key;
-				emoji = "";
-				emojiInput.value = "";
 				lookChanged = true;
 				update();
 			},
@@ -101,22 +97,6 @@ export function createSubjectEditor(
 			label(id),
 		);
 	}
-
-	const emojiInput = el(doc, "input", "mt-input mt-emoji-input");
-	emojiInput.value = emoji;
-	emojiInput.maxLength = 16;
-	const emojiField = el(doc, "label", "mt-field mt-emoji-field");
-	emojiField.append(el(doc, "span", "mt-field-label", "Or an emoji"), emojiInput);
-	emojiInput.addEventListener(
-		"input",
-		() => {
-			emoji = emojiInput.value.trim();
-			if (emoji) icon = undefined;
-			lookChanged = true;
-			update();
-		},
-		{ signal },
-	);
 
 	const colors = el(doc, "div", "mt-pick-row");
 	colors.setAttribute("role", "group");
@@ -153,12 +133,11 @@ export function createSubjectEditor(
 		part.append(el(doc, "span", "mt-field-label", title), ...children);
 		return part;
 	};
-	box.append(preview, nameField, datalist, hint, section("Picture", pictures, emojiField), section("Colour", colors));
+	box.append(preview, nameField, datalist, hint, section("Picture", pictures), section("Colour", colors));
 
 	const read = () => {
 		const look: SubjectLook = {};
-		if (emoji) look.emoji = emoji;
-		else if (icon) look.icon = icon;
+		if (icon) look.icon = icon;
 		if (color) look.color = color;
 		return look;
 	};
@@ -177,8 +156,7 @@ export function createSubjectEditor(
 		const fallback = defaultColor(name);
 		paintMark(defaultMark, subjectLook(name, { color: color ?? fallback }));
 		defaultSwatch.setAttribute("style", `--mt-subject-hue: ${SUBJECT_COLORS[fallback]}`);
-		const selectedIcon = emoji ? undefined : (icon ?? "default");
-		for (const [key, button] of iconButtons) button.setAttribute("aria-pressed", String(key === selectedIcon));
+		for (const [key, button] of iconButtons) button.setAttribute("aria-pressed", String(key === (icon ?? "default")));
 		for (const [key, button] of colorButtons) button.setAttribute("aria-pressed", String(key === (color ?? "default")));
 		// Built-in pictures take the chosen colour too, so the grid previews the result.
 		pictures.setAttribute("style", `--mt-subject-hue: ${SUBJECT_COLORS[color ?? fallback]}`);

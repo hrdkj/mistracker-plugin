@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { findMissedProblems, joinTranscript, problemForEntry } from "../src/backfill.ts";
+import { findMissedProblems, joinTranscript } from "../src/backfill.ts";
 import { practiceInstructions, PRACTICE_INSTRUCTIONS } from "../src/instructions.ts";
 
 test("long transcripts keep the problem and the end, where the verdict is", () => {
@@ -45,8 +45,7 @@ test("plugin problem poses and submissions are read like native ones", () => {
 	assert.deepEqual(problem!.causes, ["Wrong steps"]);
 	assert.match(problem!.transcript, /Tutor posed the problem:\nReverse a list\.\n\nLearner: return l\.sort\(\)\n\nTutor concluded/);
 	assert.doesNotMatch(problem!.transcript, /NEXT PROBLEM/);
-	assert.equal(problemForEntry(session, "c1")!.concludeCallId, "c1");
-	assert.equal(problemForEntry(session, "unknown"), undefined);
+	assert.equal(problem!.concludeCallId, "c1");
 });
 
 test("an errored conclude does not count", () => {
