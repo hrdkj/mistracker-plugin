@@ -172,7 +172,6 @@
 .mt-root .mt-settings-title { margin: 0; font-family: var(--font-prose, inherit); font-size: var(--lh-prose-size, 16px); font-weight: 400; line-height: 1.5; }
 .mt-root .mt-settings-hint { margin: 0; font-size: 12px; line-height: 1.6; color: color-mix(in oklab, var(--muted-foreground, #888) 70%, transparent); }
 .mt-root .mt-settings .mt-actions { gap: 6px; }
-.mt-root .mt-update-notice { margin-top: 10px; }
 .mt-root .mt-settings-head .mt-settings-actions { margin-top: 0; flex-shrink: 0; justify-content: flex-end; }
 .mt-root .mt-settings-status { margin: 6px 0 0; color: var(--muted-foreground, #8889); }
 .mt-root .mt-settings-status:empty { display: none; }

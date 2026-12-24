@@ -118,8 +118,7 @@ export function setup(dataDirectory = tempDir(), options: HostOptions = {}) {
 		},
 	};
 	const ctx = {
-		manifest: { id: "mistracker", version: "0.3.0", minAppVersion: "0.6.0" },
-		directory: path.join(dataDirectory, "..", "dist"),
+		manifest: { id: "mistracker", version: "0.3.0", minAppVersion: "0.9.0" },
 		dataDirectory,
 		signal: controller.signal,
 		cleanup: () => {},

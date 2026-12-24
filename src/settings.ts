@@ -1,5 +1,5 @@
 /** Mistracker settings: writing style, drafting model, import from practice sessions,
- * export and import entries, and update the plugin from GitHub. */
+ * and export and import entries. */
 import type { PluginFrontendContext } from "learnharness-plugin-api";
 import { CUSTOM_STYLE_LIMIT, type ExportFile, type ImportResult, type ModelChoice, type OperationOutput, type Settings } from "./contract.ts";
 import { el } from "./form.ts";
@@ -278,66 +278,6 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 	);
 	data.actions.append(picker);
 	control(data.actions, { label: "Import JSON", variant: "outline", onClick: () => picker.click() });
-
-	const updates = section(
-		"Updates",
-		`Installed version: ${ctx.manifest.version}. Checking contacts GitHub; nothing is downloaded until you choose to update.`,
-		true,
-	);
-	const runUpdate = runner(updates);
-	const install = el(doc, "div", "mt-update-install");
-	install.hidden = true;
-	updates.status.before(install);
-	let installScope = childScope(signal);
-	const showInstalled = (version: string) => {
-		install.hidden = true;
-		return `Mistracker ${version} is installed. Restart LearnHarness to finish updating.`;
-	};
-	/** Offer the Update button. Mistracker can't ask the host for its version, so an update
-	 * that needs a newer LearnHarness than this copy installs only once you confirm you have it. */
-	const offerInstall = (requiresAppVersion?: string) => {
-		installScope.abort();
-		installScope = childScope(signal);
-		install.replaceChildren();
-		install.hidden = false;
-		if (requiresAppVersion) {
-			const notice = el(doc, "p", "mt-settings-hint mt-update-notice");
-			notice.append(
-				`This update needs LearnHarness ${requiresAppVersion} or newer. Check the version under `,
-				el(doc, "strong", undefined, "Settings → General"),
-				" in LearnHarness before you install.",
-			);
-			install.append(notice);
-		}
-		const actions = el(doc, "div", "mt-actions");
-		install.append(actions);
-		button(ctx, actions, installScope.signal, {
-			size: "xs",
-			label: requiresAppVersion ? `I have LearnHarness ${requiresAppVersion} or newer, update` : "Update",
-			onClick: () =>
-				runUpdate(async () => {
-					updates.status.textContent = "Downloading and installing…";
-					const result = await call(ctx, "install-update", requiresAppVersion ? { acceptAppVersion: requiresAppVersion } : {});
-					if ("installed" in result) return showInstalled(result.installed);
-					offerInstall(result.requiresAppVersion);
-					return "Nothing was installed.";
-				}),
-		});
-	};
-	control(updates.actions, {
-		label: "Check for updates",
-		variant: "outline",
-		onClick: () =>
-			runUpdate(async () => {
-				// A failed check leaves nothing to install, so don't keep offering the last one.
-				install.hidden = true;
-				const result = await call(ctx, "check-update", {});
-				if (result.installed) return showInstalled(result.installed);
-				if (!result.newer) return `You have the latest version (${result.current}).`;
-				offerInstall(result.requiresAppVersion);
-				return `Mistracker ${result.latest} is available.`;
-			}),
-	});
 
 	return () => {
 		scope.abort();

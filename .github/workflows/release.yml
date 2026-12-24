@@ -73,7 +73,8 @@ jobs:
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "$zip" --repo "$GITHUB_REPOSITORY" --clobber
           else
-            # Installed copies read this line to warn before downloading an update they can't run.
+            # Mistracker 0.5.0 reads this line to warn before it updates itself to a release that
+            # needs a newer LearnHarness.
             gh release create "$GITHUB_REF_NAME" "$zip" --repo "$GITHUB_REPOSITORY" --verify-tag \
               --title "Mistracker ${VERSION}" \
               --notes "Requires LearnHarness ${MIN_APP_VERSION} or newer." --generate-notes

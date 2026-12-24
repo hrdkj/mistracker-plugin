@@ -340,12 +340,6 @@ export interface Operations {
 	"start-import": { input: NoInput; output: { job: JobStatus } };
 	"get-job": { input: NoInput; output: JobResult };
 	"cancel-job": { input: NoInput; output: JobResult };
-	/** `installed` once this run installed an update; otherwise `latest` and `newer`, plus
-	 * `requiresAppVersion` when the update needs a newer LearnHarness than this copy does. */
-	"check-update": { input: NoInput; output: { current: string; latest?: string; newer?: boolean; requiresAppVersion?: string; installed?: string } };
-	/** `acceptAppVersion` confirms the learner has that LearnHarness. Without the confirmation an
-	 * update that needs it installs nothing and returns `requiresAppVersion` instead. */
-	"install-update": { input: { acceptAppVersion?: string }; output: { installed: string } | { requiresAppVersion: string } };
 }
 
 export type OperationName = keyof Operations;

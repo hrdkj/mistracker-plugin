@@ -129,7 +129,7 @@ Open **Settings → Community plugins → Mistracker** to tailor how entries are
 
 ## Install
 
-Requires LearnHarness **0.6.0** or newer.
+Requires LearnHarness **0.9.0** or newer.
 
 ### From Community plugins
 
@@ -144,7 +144,14 @@ Requires LearnHarness **0.6.0** or newer.
 
 ### Updating
 
-From **0.3.0** onwards, open **Settings → Community plugins → Mistracker** and click **Check for updates**, then **Update**, and restart LearnHarness. Updates verify the release checksum before replacing `mistracker/dist/` and keep everything in `mistracker/data/` untouched. If a release requires a newer LearnHarness version, Mistracker asks you to confirm (`I have LearnHarness X or newer, update`) before downloading.
+LearnHarness updates Mistracker. Open **Settings → Community plugins → Mistracker**, click **Update now** when a new version is available, and restart LearnHarness. Turn on **Automatic updates** there to get new versions without the click. Your saved mistakes stay as they are.
+
+If that page says **Installed manually** or **Modified locally**, LearnHarness can't update your copy. This happens after a manual ZIP install, or if you ever updated with Mistracker's own **Check for updates** button, which versions up to 0.5.0 had. To fix it, reinstall once:
+
+1. Quit LearnHarness and move the `mistracker` folder out of the **plugins directory** shown under **Settings → Community plugins**.
+2. Open LearnHarness and install **Mistracker** from **Browse**, but don't enable it yet.
+3. Move the `data` folder from the old `mistracker` folder into the new one. It holds your saved mistakes.
+4. Enable **Mistracker**.
 
 > Community plugins run with the same permissions as LearnHarness itself. Only install plugins you trust.
 

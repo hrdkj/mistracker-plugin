@@ -6,7 +6,6 @@ import { WRITING_RULES, practiceInstructions } from "./instructions.ts";
 import { createJobs } from "./jobs.ts";
 import { isExpired, openStore, pruneEntries, reviewEntries, savedEntries, savedSubjects } from "./store.ts";
 import { createListTool, createProposeTool } from "./tool.ts";
-import { updateOperations } from "./update.ts";
 import { isRecord } from "./util.ts";
 
 export function activate(ctx: PluginBackendContext): void {
@@ -32,7 +31,6 @@ export function activate(ctx: PluginBackendContext): void {
 	const handlers: Handlers = {
 		...entryOperations(store, notify, applyInstructions),
 		...jobs.operations,
-		...updateOperations(ctx),
 
 		"list-entries": () => {
 			const state = store.get();
