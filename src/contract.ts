@@ -102,7 +102,7 @@ export interface Entry extends EntryFields {
 	rewrite?: Rewrite;
 }
 
-/** Plugin settings, edited in Mistracker's settings page. */
+/** Plugin settings, edited in Mistracker's settings page and carried by the JSON export. */
 export interface Settings {
 	/** Model for drafting imports and rewrites; absent uses the host's conversation default. */
 	model?: { provider: string; id: string };
@@ -116,6 +116,13 @@ export function validateCustomStyle(value: unknown): string {
 	const style = value.trim();
 	if (style.length > CUSTOM_STYLE_LIMIT) throw new Error(`Writing style must be at most ${CUSTOM_STYLE_LIMIT} characters.`);
 	return style;
+}
+
+/** Validate the learner's choice of drafting model. */
+export function validateModel(value: unknown): NonNullable<Settings["model"]> {
+	const model = value as { provider?: unknown; id?: unknown } | null | undefined;
+	if (!model || typeof model.provider !== "string" || !model.provider || typeof model.id !== "string" || !model.id) throw new Error("Choose a model.");
+	return { provider: model.provider, id: model.id };
 }
 
 export const FIELD_LIMITS: Record<Exclude<keyof EntryFields, "cause">, number> = {
@@ -288,6 +295,10 @@ export function pickFields(entry: EntryFields): EntryFields {
 	return { subject, concept, cause, whyHappened, howToAvoid };
 }
 
+/** An import or rewrite stops once this many requests in a row got no answer from the model
+ * (a wrong key, no credit, no network), since the rest would fail the same way. */
+export const STOP_AFTER_FAILURES = 3;
+
 /** Progress of the one import or rewrite job that can run at a time. */
 export interface JobStatus {
 	kind: "import" | "rewrite";
@@ -302,6 +313,8 @@ export interface JobStatus {
 	failed: number;
 	running: boolean;
 	cancelled: boolean;
+	/** Ended early by STOP_AFTER_FAILURES, with requests left that were never sent. */
+	stopped: boolean;
 	/** Message of the latest failure. */
 	error?: string;
 }
@@ -309,6 +322,22 @@ export interface JobStatus {
 export interface ExportFile {
 	filename: string;
 	content: string;
+}
+
+/** What an import did with a setting the file carries: filled it in, or kept the different one already here. */
+export type ImportedSetting = "restored" | "kept";
+
+export interface ImportResult {
+	added: number;
+	updated: number;
+	skipped: number;
+	/** Entries still waiting for the learner to save or dismiss them. */
+	drafts: number;
+	/** Subjects whose picture or colour was filled in. */
+	looks: number;
+	/** Absent when the file has none, or the same one. */
+	style?: ImportedSetting;
+	model?: ImportedSetting;
 }
 
 /** A model the backend can use, or why it can't use one. */
@@ -339,7 +368,7 @@ export interface Operations {
 	"set-subject-look": { input: { subject: string; look: SubjectLook }; output: { look: SubjectLook } };
 	"export-markdown": { input: NoInput; output: ExportFile };
 	"export-json": { input: NoInput; output: ExportFile };
-	"import-json": { input: { text: string }; output: { added: number; updated: number; skipped: number } };
+	"import-json": { input: { text: string }; output: ImportResult };
 	"get-settings": { input: NoInput; output: ModelChoice & { settings: Settings; defaultRules: string } };
 	"save-settings": { input: { customStyle?: string; model?: Settings["model"] | null }; output: { settings: Settings; outdated: number } };
 	"scan-sessions": { input: NoInput; output: ModelChoice & { sessions: number; busy: number; problems: number } };

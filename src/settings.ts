@@ -1,7 +1,7 @@
 /** Mistracker settings: writing style, drafting model, import from practice sessions,
  * export and import entries, and update the plugin from GitHub. */
 import type { PluginFrontendContext } from "learnharness-plugin-api";
-import { CUSTOM_STYLE_LIMIT, type ExportFile, type ModelChoice, type Settings } from "./contract.ts";
+import { CUSTOM_STYLE_LIMIT, type ExportFile, type ImportResult, type ModelChoice, type OperationOutput, type Settings } from "./contract.ts";
 import { el } from "./form.ts";
 import { mountJobLine } from "./job-line.ts";
 import { button, call, childScope, errorText, plural } from "./ui-common.ts";
@@ -23,6 +23,28 @@ function download(doc: Document, file: ExportFile, type: string): void {
 export function modelText(view: ModelChoice, chosen: boolean): string {
 	if (!view.model) throw new Error(view.modelError ?? "No model is available.");
 	return chosen ? `Using ${view.model}.` : `No model chosen. Imports and rewrites use ${view.model}, from your LearnHarness settings.`;
+}
+
+/** What an import added and filled in, and which of the learner's own settings it left alone. */
+export function importText(result: ImportResult): string {
+	const parts = [`Imported ${plural(result.added, "new entry", "new entries")}`];
+	if (result.updated) parts.push(`updated ${result.updated} with newer edits`);
+	if (result.skipped) parts.push(`skipped ${result.skipped} you already had`);
+	if (result.drafts) parts.push(`added ${result.drafts} still waiting for you to save or dismiss`);
+	const list = new Intl.ListFormat("en");
+	const settings = [
+		["writing style", result.style],
+		["drafting model", result.model],
+	] as const;
+	const named = (outcome: "restored" | "kept") => settings.filter(([, value]) => value === outcome).map(([name]) => name);
+	const restored = named("restored").map(name => `your ${name}`);
+	if (result.looks) restored.push(`the look of ${plural(result.looks, "subject", "subjects")}`);
+	const kept = named("kept");
+	return [
+		`${parts.join("; ")}.`,
+		...(restored.length ? [`Restored ${list.format(restored)}.`] : []),
+		...(kept.length ? [`Kept the ${list.format(kept)} you have here, not the one${kept.length > 1 ? "s" : ""} in the file.`] : []),
+	].join(" ");
 }
 
 export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement, hostSignal: AbortSignal): () => void {
@@ -149,6 +171,18 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 			modelPicker?.update({ value: view.settings.model });
 			return modelText(view, !!view.settings.model);
 		});
+	/** Show the saved settings. Text typed in the style box but not saved stays there. */
+	const showSettings = (view: OperationOutput<"get-settings">) => {
+		if (styleInput.value === savedStyle) styleInput.value = view.settings.customStyle;
+		savedStyle = view.settings.customStyle;
+		modelPicker?.update({ value: view.settings.model });
+		model.status.textContent = model.error.textContent = "";
+		try {
+			model.status.textContent = modelText(view, !!view.settings.model);
+		} catch (failure) {
+			model.error.textContent = errorText(failure);
+		}
+	};
 	let modelPicker: ReturnType<PluginFrontendContext["ui"]["mountModelPicker"]> | undefined;
 	control(model.actions, { label: "Use default", variant: "ghost", title: "Use the model from your LearnHarness settings", onClick: () => saveModel(null) });
 
@@ -204,15 +238,10 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 		try {
 			const view = await call(ctx, "get-settings", {});
 			if (signal.aborted) return;
-			savedStyle = styleInput.value = view.settings.customStyle;
 			styleInput.disabled = false;
 			rulesText.textContent = view.defaultRules;
 			modelPicker = ctx.ui.mountModelPicker(pickerSlot, { value: view.settings.model, onChange: value => saveModel(value) }, { signal });
-			try {
-				model.status.textContent = modelText(view, !!view.settings.model);
-			} catch (failure) {
-				model.error.textContent = errorText(failure);
-			}
+			showSettings(view);
 		} catch (failure) {
 			if (!signal.aborted) writing.error.textContent = errorText(failure);
 		}
@@ -220,7 +249,7 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 
 	const data = section(
 		"Data",
-		"Export your saved mistakes as Markdown to read or give to an AI, or as JSON to back them up. Importing a JSON export adds the entries you don't have yet and updates ones it has newer edits for.",
+		"Export your saved mistakes as Markdown to read or give to an AI, or as JSON to back up everything, including drafts to review, subject looks and these settings. Importing a JSON export adds what you don't have yet and updates entries it has newer edits for; settings you chose here stay.",
 		true,
 	);
 	const runData = runner(data);
@@ -245,10 +274,9 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 			if (!file) return;
 			void runData(async () => {
 				const result = await call(ctx, "import-json", { text: await file.text() });
-				const parts = [`Imported ${result.added} new ${result.added === 1 ? "entry" : "entries"}`];
-				if (result.updated) parts.push(`updated ${result.updated} with newer edits`);
-				if (result.skipped) parts.push(`skipped ${result.skipped} you already had`);
-				return `${parts.join("; ")}.`;
+				// Otherwise this page would still show, and could save again, the settings from before.
+				if (result.style === "restored" || result.model === "restored") showSettings(await call(ctx, "get-settings", {}));
+				return importText(result);
 			});
 		},
 		{ signal },

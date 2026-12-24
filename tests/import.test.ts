@@ -229,8 +229,9 @@ test("entries from older writing rules get rewrites to review; accepting applies
 	let list = await call("list-entries");
 	assert.equal(list.outdated, 0);
 	assert.equal(list.review.length, 2);
-	const exported = (await call("export-json")).content;
-	assert.doesNotMatch(exported, /"rewrite"/, "suggested rewrites are not exported");
+	const restored = host();
+	await restored.call("import-json", { text: (await call("export-json")).content });
+	assert.equal((await restored.call("list-entries")).review.length, 2, "suggested rewrites, which cost a request each, are in the backup");
 
 	const accepted = await call("accept-rewrite", { id: legacy.id, edits: { howToAvoid: "My own fix." } });
 	assert.deepEqual(
@@ -316,6 +317,70 @@ test("cancel stops the running task and starts no more", async () => {
 	assert.deepEqual(await call("cancel-job"), { job: done }, "cancelling a finished job changes nothing");
 });
 
+/** A session with `count` missed problems, c0 to c<count-1>. */
+const missed = (id: string, count: number): FakeSession => ({
+	id,
+	title: id,
+	kind: "practice",
+	messages: Array.from({ length: count }, (_, n) => [...pose(`q${n}`, `Q${n}`), ...conclude(`c${n}`, { outcome: "movedOn", missClass: "structural" })]).flat(),
+});
+
+test("a job stops when three requests in a row fail, and the rest can be drafted later", async () => {
+	let broken = true;
+	const { call, started, jobDone } = host({
+		sessions: [missed("s1", 10)],
+		respond: () => {
+			if (broken) throw new Error("401 invalid key");
+			return { entry: null };
+		},
+	});
+	await call("start-import");
+	const job = await jobDone();
+	assert.deepEqual([started.length, job.total, job.done, job.failed, job.stopped, job.error], [3, 10, 3, 3, true, "401 invalid key"]);
+	assert.equal((await call("scan-sessions")).problems, 10, "nothing was recorded as handled");
+
+	broken = false;
+	await call("start-import");
+	const again = await jobDone();
+	assert.deepEqual([again.done, again.empty, again.failed, again.stopped], [10, 10, 0, false]);
+});
+
+test("a dead connection stops parallel sessions too, after at most the requests already on their way", async () => {
+	const { call, started, jobDone } = host({
+		sessions: Array.from({ length: 8 }, (_, n) => missed(`p${n}`, 5)),
+		respond: () => {
+			throw new Error("401 invalid key");
+		},
+	});
+	await call("start-import");
+	assert.equal((await jobDone()).stopped, true);
+	assert.ok(started.length <= 5, `${started.length} requests were sent`);
+});
+
+test("scattered failures, and answers without a usable entry, don't stop a job", async () => {
+	let n = 0;
+	const flaky = host({
+		sessions: [missed("s1", 9)],
+		respond: () => {
+			if (n++ % 3 !== 2) throw new Error("Overloaded");
+			return { entry: null };
+		},
+	});
+	await flaky.call("start-import");
+	const job = await flaky.jobDone();
+	assert.deepEqual([job.done, job.failed, job.stopped], [9, 6, false]);
+
+	const confused = host({
+		sessions: [missed("s1", 6)],
+		respond: () => {
+			throw Object.assign(new Error("Worker finished without submitting a result"), { code: "no_result" });
+		},
+	});
+	await confused.call("start-import");
+	const answered = await confused.jobDone();
+	assert.deepEqual([answered.done, answered.failed, answered.stopped], [6, 6, false], "the model is reachable, so later problems still get their turn");
+});
+
 test("a rewrite is checked field by field, without a subject or cause", () => {
 	const rewrite = { concept: " Concept ", whyHappened: "Why.", howToAvoid: "How." };
 	assert.deepEqual(checkRewrite(rewrite), { concept: "Concept", whyHappened: "Why.", howToAvoid: "How." });
@@ -323,7 +388,7 @@ test("a rewrite is checked field by field, without a subject or cause", () => {
 	assert.throws(() => checkRewrite(null), { message: "Concept is required." });
 });
 
-test("restoring a JSON backup on a fresh data folder does not draft its imported entries again", async () => {
+test("restoring a JSON backup on a fresh data folder does not pay to check its problems again", async () => {
 	const source = host();
 	await source.call("start-import");
 	await source.jobDone();
@@ -334,7 +399,7 @@ test("restoring a JSON backup on a fresh data folder does not draft its imported
 	const target = host();
 	assert.equal((await target.call("scan-sessions")).problems, 2);
 	await target.call("import-json", { text: backup });
-	assert.equal((await target.call("scan-sessions")).problems, 1, "only the problem without an entry is offered");
+	assert.equal((await target.call("scan-sessions")).problems, 0, "neither the drafted problem nor the one with nothing worth an entry is offered");
 	const stored = JSON.parse(fs.readFileSync(path.join(target.dataDirectory, STORE_FILE), "utf8"));
 	assert.equal(stored.imports["s1:c1"].entryId, draft.id);
 });

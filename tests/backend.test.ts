@@ -308,18 +308,46 @@ test("exports saved entries and imports a JSON export, skipping entries already 
 	const json = await source.call("export-json");
 	const target = setup();
 	const first = await target.call("import-json", { text: json.content });
-	assert.deepEqual(first, { added: 2, updated: 0, skipped: 0 });
+	assert.deepEqual(first, { added: 2, updated: 0, skipped: 0, drafts: 1, looks: 0 }, "the pending proposal stays pending");
 	assert.deepEqual((await target.call("list-entries")).entries.map((e: { id: string }) => e.id).sort(), [a, b].sort());
 	assert.ok(target.emitted.length > 0);
-	assert.deepEqual(await target.call("import-json", { text: json.content }), { added: 0, updated: 0, skipped: 2 });
+	assert.deepEqual(await target.call("import-json", { text: json.content }), { added: 0, updated: 0, skipped: 2, drafts: 0, looks: 0 });
 
 	await target.call("delete-entry", { id: a });
 	assert.deepEqual(
 		await target.call("import-json", { text: json.content }),
-		{ added: 1, updated: 0, skipped: 1 },
+		{ added: 1, updated: 0, skipped: 1, drafts: 0, looks: 0 },
 		"a deleted entry comes back from the backup",
 	);
 	assert.equal((await target.call("list-entries")).entries.length, 2);
+});
+
+test("a JSON export restores the writing style, model, subject looks and drafts on a fresh install", async () => {
+	const source = setup();
+	const saved = (await source.tool().execute("a", fields)).details.proposalId;
+	const pending = (await source.tool().execute("b", { ...fields, concept: "Not decided yet" })).details.proposalId;
+	const dismissed = (await source.tool().execute("c", fields)).details.proposalId;
+	await source.call("save-proposal", { id: saved });
+	await source.call("dismiss-proposal", { id: dismissed });
+	await source.call("save-settings", { customStyle: "Write in Spanish.", model: { provider: "acme", id: "cheap" } });
+	await source.call("set-subject-look", { subject: "Statistics", look: { icon: "sigma", color: "rose" } });
+	const text = (await source.call("export-json")).content;
+
+	const target = setup();
+	assert.deepEqual(await target.call("import-json", { text }), { added: 1, updated: 0, skipped: 0, drafts: 1, looks: 1, style: "restored", model: "restored" });
+	const view = await target.call("get-settings");
+	assert.deepEqual(view.settings, { customStyle: "Write in Spanish.", model: { provider: "acme", id: "cheap" } });
+	assert.match(target.registrations.instructions[0]!.text, /Write in Spanish\./, "the practice agent follows the restored style at once");
+	assert.deepEqual((await target.call("list-entries")).looks, [{ subject: "Statistics", icon: "sigma", color: "rose" }]);
+	assert.equal((await target.call("get-proposal", { id: pending })).entry.status, "pending", "its session card still offers Save and Dismiss");
+	assert.equal((await target.call("get-proposal", { id: dismissed })).entry, null);
+
+	const own = setup();
+	await own.call("save-settings", { customStyle: "Keep it short.", model: { provider: "acme", id: "strong" } });
+	const result = await own.call("import-json", { text });
+	assert.deepEqual([result.style, result.model], ["kept", "kept"]);
+	assert.deepEqual((await own.call("get-settings")).settings, { customStyle: "Keep it short.", model: { provider: "acme", id: "strong" } });
+	assert.match(own.registrations.instructions[0]!.text, /Keep it short\./);
 });
 
 test("import refuses invalid files without changing anything", async () => {

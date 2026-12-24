@@ -784,7 +784,18 @@ test("folded review section renders body items only when opened and preserves to
 
 test("reuses subject group summary and Rename button, and auto-opens review when job adds items", async () => {
 	const e1 = makeEntry({ id: "e1", subject: "Algebra", concept: "C1" });
-	const jobRunning: JobStatus = { kind: "import", model: "Acme", total: 2, done: 1, written: 1, empty: 0, failed: 0, running: true, cancelled: false };
+	const jobRunning: JobStatus = {
+		kind: "import",
+		model: "Acme",
+		total: 2,
+		done: 1,
+		written: 1,
+		empty: 0,
+		failed: 0,
+		running: true,
+		cancelled: false,
+		stopped: false,
+	};
 	const h = createHarness({ entries: [e1], job: jobRunning, reviewOpen: false });
 	await h.flush();
 

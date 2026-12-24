@@ -11,7 +11,7 @@ import {
 	type RewriteFields,
 } from "./contract.ts";
 import { renameSubject, savedSubjects, setSubjectLook, type Store } from "./store.ts";
-import { addImported, exportJson, exportMarkdown, parseJsonExport } from "./transfer.ts";
+import { exportJson, exportMarkdown, mergeImport, parseJsonExport } from "./transfer.ts";
 
 const REWRITE_KEYS = ["concept", "whyHappened", "howToAvoid"] as const satisfies readonly (keyof RewriteFields)[];
 
@@ -32,7 +32,8 @@ function entryOf(store: Store, id: unknown, status?: EntryStatus): Entry {
 	return entry;
 }
 
-export function entryOperations(store: Store, notify: () => void) {
+/** `applyStyle` puts a writing style restored by an import into effect. */
+export function entryOperations(store: Store, notify: () => void, applyStyle: () => void) {
 	const move = (entry: Entry, status: EntryStatus, fields?: EntryFields) => {
 		const next = store.change(state => {
 			const moved: Entry = { ...state.entries[entry.id]!, ...fields, status, updatedAt: new Date().toISOString() };
@@ -144,9 +145,10 @@ export function entryOperations(store: Store, notify: () => void) {
 
 		"import-json": input => {
 			if (typeof input.text !== "string") throw new Error("Choose a Mistracker JSON export to import.");
-			const entries = parseJsonExport(input.text);
-			const result = store.change(state => addImported(state, entries));
-			if (result.added > 0 || result.updated > 0) notify();
+			const file = parseJsonExport(input.text);
+			const result = store.change(state => mergeImport(state, file));
+			if (result.style === "restored") applyStyle();
+			if (result.added || result.updated || result.drafts || result.looks || result.style === "restored") notify();
 			return result;
 		},
 	} satisfies Partial<Handlers>;

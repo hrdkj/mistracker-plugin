@@ -1,7 +1,7 @@
 /** Library search: every query word must appear somewhere in the entry's text. */
 import type { Entry } from "./contract.ts";
 
-const SEARCHED_FIELDS = ["subject", "concept", "whyHappened", "howToAvoid", "problemStatement", "sessionTitle"] as const;
+const SEARCHED_FIELDS = ["subject", "concept", "cause", "whyHappened", "howToAvoid", "problemStatement", "sessionTitle"] as const;
 
 type SearchableEntry = Pick<Entry, (typeof SEARCHED_FIELDS)[number]>;
 
