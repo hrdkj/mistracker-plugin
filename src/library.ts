@@ -27,7 +27,6 @@ const RECENT_DAYS = 7;
 const PROBLEM_CLAMP_PX = 150;
 /** Rows hydrated synchronously per render; the rest hydrate lazily near the viewport. */
 const INITIAL_HYDRATE_COUNT = 20;
-const FALLBACK_BATCH_SIZE = 16;
 const VIEWPORT_BUFFER_MARGIN = "600px 0px";
 
 type LibraryData = OperationOutput<"list-entries">;
@@ -421,9 +420,7 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 	};
 
 	const observedElements = new Map<Element, RenderedRow>();
-	const pendingFallback = new Set<RenderedRow>();
 	let rowObserver: IntersectionObserver | undefined;
-	let fallbackScheduled = false;
 
 	const findScrollRoot = (node: HTMLElement): Element | null => {
 		const view = doc.defaultView;
@@ -439,7 +436,6 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 
 	const unobserveRow = (row: RenderedRow) => {
 		if (observedElements.delete(row.element)) rowObserver?.unobserve(row.element);
-		pendingFallback.delete(row);
 	};
 
 	const hydrateRow = (row: RenderedRow) => {
@@ -464,11 +460,9 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		row.element.remove();
 	};
 
-	const ensureRowObserver = (): IntersectionObserver | undefined => {
+	const ensureRowObserver = (): IntersectionObserver => {
 		if (rowObserver) return rowObserver;
-		const view = doc.defaultView;
-		if (typeof view?.IntersectionObserver !== "function") return undefined;
-		rowObserver = new view.IntersectionObserver(
+		rowObserver = new doc.defaultView!.IntersectionObserver(
 			entries => {
 				for (const entry of entries) {
 					if (!entry.isIntersecting) continue;
@@ -490,41 +484,14 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		return rowObserver;
 	};
 
-	const scheduleFallback = () => {
-		if (fallbackScheduled || !pendingFallback.size || signal.aborted) return;
-		fallbackScheduled = true;
-		const run = () => {
-			fallbackScheduled = false;
-			if (signal.aborted) return;
-			let count = 0;
-			for (const row of [...pendingFallback]) {
-				pendingFallback.delete(row);
-				if (row.hydrated || row.scope.signal.aborted || row.element.hidden || !row.element.parentNode) continue;
-				hydrateRow(row);
-				if (++count >= FALLBACK_BATCH_SIZE) break;
-			}
-			if (pendingFallback.size) scheduleFallback();
-		};
-		const view = doc.defaultView;
-		if (typeof view?.requestAnimationFrame === "function") view.requestAnimationFrame(run);
-		else setTimeout(run, 0);
-	};
-
 	const syncRowObservation = (row: RenderedRow) => {
 		if (row.hydrated || row.element.hidden) {
 			unobserveRow(row);
 			return;
 		}
-		const observer = ensureRowObserver();
-		if (observer) {
-			if (!observedElements.has(row.element)) {
-				observedElements.set(row.element, row);
-				observer.observe(row.element);
-			}
-			return;
-		}
-		pendingFallback.add(row);
-		scheduleFallback();
+		if (observedElements.has(row.element)) return;
+		observedElements.set(row.element, row);
+		ensureRowObserver().observe(row.element);
 	};
 
 	const createTable = () => {
@@ -690,7 +657,6 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		groupsBySubject.clear();
 		for (const row of rowsById.values()) disposeRow(row);
 		rowsById.clear();
-		pendingFallback.clear();
 	};
 
 	const clearEmpty = () => {

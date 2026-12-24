@@ -265,14 +265,14 @@ class FakeDocument {
 	documentElement: FakeElement;
 	defaultView: {
 		ResizeObserver: new (cb: () => void) => { observe(el: FakeElement): void; disconnect(): void };
-		IntersectionObserver?: new (
+		IntersectionObserver: new (
 			cb: (entries: { target: FakeElement; isIntersecting: boolean }[]) => void,
 		) => { observe(el: FakeElement): void; unobserve(el: FakeElement): void; disconnect(): void };
 	};
 	observers: { target: FakeElement; cb: () => void; disconnected: boolean }[] = [];
 	intersectionObservers: { targets: Set<FakeElement>; cb: (entries: { target: FakeElement; isIntersecting: boolean }[]) => void; disconnected: boolean }[] = [];
 
-	constructor(options: { intersectionObserver?: boolean } = {}) {
+	constructor() {
 		this.body = new FakeElement(this, "body");
 		this.documentElement = new FakeElement(this, "html");
 		const doc = this;
@@ -290,27 +290,23 @@ class FakeDocument {
 					this.record.disconnected = true;
 				}
 			},
-			...(options.intersectionObserver !== false
-				? {
-						IntersectionObserver: class {
-							record: { targets: Set<FakeElement>; cb: (entries: { target: FakeElement; isIntersecting: boolean }[]) => void; disconnected: boolean };
-							constructor(cb: (entries: { target: FakeElement; isIntersecting: boolean }[]) => void) {
-								this.record = { targets: new Set(), cb, disconnected: false };
-								doc.intersectionObservers.push(this.record);
-							}
-							observe(target: FakeElement) {
-								this.record.targets.add(target);
-							}
-							unobserve(target: FakeElement) {
-								this.record.targets.delete(target);
-							}
-							disconnect() {
-								this.record.disconnected = true;
-								this.record.targets.clear();
-							}
-						},
-					}
-				: {}),
+			IntersectionObserver: class {
+				record: { targets: Set<FakeElement>; cb: (entries: { target: FakeElement; isIntersecting: boolean }[]) => void; disconnected: boolean };
+				constructor(cb: (entries: { target: FakeElement; isIntersecting: boolean }[]) => void) {
+					this.record = { targets: new Set(), cb, disconnected: false };
+					doc.intersectionObservers.push(this.record);
+				}
+				observe(target: FakeElement) {
+					this.record.targets.add(target);
+				}
+				unobserve(target: FakeElement) {
+					this.record.targets.delete(target);
+				}
+				disconnect() {
+					this.record.disconnected = true;
+					this.record.targets.clear();
+				}
+			},
 		};
 	}
 
@@ -408,16 +404,9 @@ function makeEntry(overrides: Partial<Entry> = {}): Entry {
 }
 
 function createHarness(
-	options: {
-		entries?: Entry[];
-		review?: Entry[];
-		job?: JobStatus | null;
-		intersectionObserver?: boolean;
-		longProblemIds?: string[];
-		onCall?: (name: OperationName, input: any) => any;
-	} = {},
+	options: { entries?: Entry[]; review?: Entry[]; job?: JobStatus | null; longProblemIds?: string[]; onCall?: (name: OperationName, input: any) => any } = {},
 ) {
-	const doc = new FakeDocument({ intersectionObserver: options.intersectionObserver });
+	const doc = new FakeDocument();
 	const rootContainer = doc.createElement("div");
 	doc.body.append(rootContainer);
 
@@ -961,35 +950,6 @@ test("hydrates first batch synchronously and lazy-hydrates offscreen rows on int
 	await h.flush();
 	assert.equal(row22.classList.contains("mt-row-placeholder"), false);
 	assert.equal(rows.filter(r => r.classList.contains("mt-row-placeholder")).length, 5);
-
-	h.cleanup();
-});
-
-test("falls back to batched hydration when IntersectionObserver is unavailable", async () => {
-	const entries = Array.from({ length: 24 }, (_, i) => {
-		const n = String(i + 1).padStart(2, "0");
-		return makeEntry({
-			id: `e${n}`,
-			subject: "Physics",
-			createdAt: `2026-03-01T10:${n}:00.000Z`,
-		});
-	});
-	const h = createHarness({ entries, intersectionObserver: false });
-	// Wait microtasks only: first 20 hydrate synchronously, remaining 4 wait for the fallback batch.
-	await Promise.resolve();
-	await Promise.resolve();
-	const rowsBeforeBatch = h.rootContainer.findAll(el => el.tagName === "tr" && el.classList.contains("mt-row"));
-	assert.equal(rowsBeforeBatch.length, 24);
-	assert.equal(rowsBeforeBatch.filter(r => r.classList.contains("mt-row-placeholder")).length, 4);
-	assert.equal(h.counts.markdownMounts.length, 80);
-
-	await h.flush();
-	await h.flush();
-
-	const rows = h.rootContainer.findAll(el => el.tagName === "tr" && el.classList.contains("mt-row"));
-	assert.equal(rows.length, 24);
-	assert.equal(rows.filter(r => r.classList.contains("mt-row-placeholder")).length, 0);
-	assert.equal(h.counts.markdownMounts.length, 96);
 
 	h.cleanup();
 });
