@@ -2,7 +2,7 @@
  * one per entry, run as the one job that may be running at a time. */
 import { randomUUID } from "node:crypto";
 import type { PluginBackendContext, PluginModelSpec } from "learnharness-plugin-api";
-import { FIELD_LABELS, JOB_TOPIC, type Entry, type EntryFields, type Handlers, type JobStatus, type ModelChoice } from "./contract.ts";
+import { FIELD_LABELS, JOB_TOPIC, STOP_AFTER_FAILURES, type Entry, type EntryFields, type Handlers, type JobStatus, type ModelChoice } from "./contract.ts";
 import { findMissedProblems, problemForEntry, problemKey, type MissedProblem, type ProblemContext, type SessionRecord } from "./backfill.ts";
 import { DRAFT_WORKER, REWRITE_WORKER, checkDraft, checkRewrite, draftPrompt, rewritePrompt, type DraftInput, type RewriteInput } from "./drafting.ts";
 import { entryStyle, knownSubjects, outdatedEntries, sessionSubjects, styleKey, type Store } from "./store.ts";
@@ -70,7 +70,18 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 	const activeTasks = new Set<string>();
 
 	const runJob = async (status: JobStatus, items: JobItem[], model: PluginModelSpec) => {
+		let sent = 0;
+		let failuresInRow = 0;
+		/** `answered`: the model replied, just not with a usable entry, so the next request may well work. */
+		const fail = (message: string, answered = false) => {
+			status.failed++;
+			status.error = message;
+			failuresInRow = answered ? 0 : failuresInRow + 1;
+			if (failuresInRow >= STOP_AFTER_FAILURES && sent < items.length) status.stopped = true;
+		};
+		const ended = () => status.cancelled || status.stopped || ctx.signal.aborted;
 		const runItem = async (item: JobItem) => {
+			sent++;
 			try {
 				const task = ctx.workers.start(item.definition, {
 					requestId: randomUUID(),
@@ -86,16 +97,16 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 				if (ctx.signal.aborted) return;
 				if (outcome.status === "succeeded") {
 					const kind = item.apply(outcome.result);
+					failuresInRow = 0;
 					if (kind === "written") status.written++;
 					else if (kind === "empty") status.empty++;
 				} else if (outcome.status !== "cancelled") {
-					status.failed++;
-					status.error = outcome.error.message;
+					const { code, message } = outcome.error;
+					fail(message, code === "no_result" || code === "max_turns");
 				}
 			} catch (error) {
 				if (ctx.signal.aborted) return;
-				status.failed++;
-				status.error = errorText(error);
+				fail(errorText(error));
 			}
 			status.done++;
 			notifyJob();
@@ -109,9 +120,9 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 		let next = 0;
 		/** Each lane takes the next group and runs its items one after another. */
 		const lane = async () => {
-			while (next < queue.length && !status.cancelled && !ctx.signal.aborted) {
+			while (next < queue.length && !ended()) {
 				for (const item of queue[next++]!) {
-					if (status.cancelled || ctx.signal.aborted) return;
+					if (ended()) return;
 					await runItem(item);
 				}
 			}
@@ -136,6 +147,7 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 			failed: 0,
 			running: items.length > 0,
 			cancelled: false,
+			stopped: false,
 		};
 		job = status;
 		notifyJob();

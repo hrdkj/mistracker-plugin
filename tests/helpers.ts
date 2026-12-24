@@ -47,7 +47,7 @@ export interface FakeSession {
 
 export interface HostOptions {
 	sessions?: FakeSession[];
-	/** Answers one worker task with its result; throwing fails the task. */
+	/** Answers one worker task with its result; throwing fails the task, with the error's `code` if it has one. */
 	respond?: (definitionId: string, options: { input: any; prompt: string; model: unknown }) => unknown;
 	catalog?: unknown;
 }
@@ -110,7 +110,7 @@ export function setup(dataDirectory = tempDir(), options: HostOptions = {}) {
 				await definitions.get(task.definitionId).validateResult?.(result, { taskId: id, input: task.options.input, signal: controller.signal });
 				return { id, status: "succeeded", result };
 			} catch (error) {
-				return { id, status: "failed", error: { code: "run_error", message: (error as Error).message } };
+				return { id, status: "failed", error: { code: (error as { code?: string }).code ?? "run_error", message: (error as Error).message } };
 			}
 		},
 		cancel: (id: string) => {

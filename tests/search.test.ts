@@ -5,6 +5,7 @@ import { entryMatches, searchTerms } from "../src/search.ts";
 const entry = {
 	subject: "Statistics",
 	concept: "Conditional probability direction",
+	cause: "Mix-up" as const,
 	mistakeType: "Conceptual",
 	whyHappened: "Treated $P(A \\mid B)$ as P(B|A).",
 	howToAvoid: "Write the conditioning event explicitly before computing.",
@@ -27,6 +28,7 @@ test("words match as substrings across different fields", () => {
 test("each searched field is searched", () => {
 	assert.equal(matches("statistics"), true, "subject");
 	assert.equal(matches("direction"), true, "concept");
+	assert.equal(matches("mix-up"), true, "cause");
 	assert.equal(matches("treated"), true, "whyHappened");
 	assert.equal(matches("conditioning"), true, "howToAvoid");
 	assert.equal(matches("illness"), true, "problemStatement");

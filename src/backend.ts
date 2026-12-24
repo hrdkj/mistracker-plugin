@@ -1,5 +1,5 @@
 import type { PluginBackendContext } from "learnharness-plugin-api";
-import { CHANGED_TOPIC, validateCustomStyle, type Handlers, type OperationName, type Settings } from "./contract.ts";
+import { CHANGED_TOPIC, validateCustomStyle, validateModel, type Handlers, type OperationName, type Settings } from "./contract.ts";
 import { draftWorker, rewriteWorker } from "./drafting.ts";
 import { entryOperations } from "./entries.ts";
 import { WRITING_RULES, practiceInstructions } from "./instructions.ts";
@@ -8,13 +8,6 @@ import { isExpired, openStore, outdatedEntries, pruneEntries, reviewEntries, sav
 import { createListTool, createProposeTool } from "./tool.ts";
 import { updateOperations } from "./update.ts";
 import { isRecord } from "./util.ts";
-
-function modelInput(value: unknown): Settings["model"] {
-	if (value === null) return undefined;
-	const model = value as { provider?: unknown; id?: unknown } | undefined;
-	if (!model || typeof model.provider !== "string" || !model.provider || typeof model.id !== "string" || !model.id) throw new Error("Choose a model.");
-	return { provider: model.provider, id: model.id };
-}
 
 export function activate(ctx: PluginBackendContext): void {
 	const store = openStore(ctx.dataDirectory);
@@ -39,7 +32,7 @@ export function activate(ctx: PluginBackendContext): void {
 	const jobs = createJobs(ctx, store, notify);
 
 	const handlers: Handlers = {
-		...entryOperations(store, notify),
+		...entryOperations(store, notify, applyInstructions),
 		...jobs.operations,
 		...updateOperations(ctx),
 
@@ -61,7 +54,7 @@ export function activate(ctx: PluginBackendContext): void {
 		"save-settings": input => {
 			const patch: Partial<Settings> = {};
 			if ("customStyle" in input) patch.customStyle = validateCustomStyle(input.customStyle);
-			if ("model" in input) patch.model = modelInput(input.model);
+			if ("model" in input) patch.model = input.model === null ? undefined : validateModel(input.model);
 			const before = store.get().settings.customStyle;
 			const settings = store.change(state => {
 				const next: Settings = { ...state.settings, ...patch };

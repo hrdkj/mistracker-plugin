@@ -71,7 +71,7 @@ export const LIST_PARAMETERS = typed<
 			type: "string",
 			maxLength: LIST_DEFAULTS.queryChars,
 			description:
-				"Optional keyword filter; every word must match somewhere in the entry's text (subject, concept, whyHappened, howToAvoid, problemStatement or sessionTitle).",
+				"Optional keyword filter; every word must match somewhere in the entry's text (subject, concept, cause, whyHappened, howToAvoid, problemStatement or sessionTitle).",
 		},
 		detail: {
 			type: "string",

@@ -1,23 +1,28 @@
 /** A live progress line for the import or rewrite job, with Cancel while it runs. */
 import type { PluginFrontendContext } from "learnharness-plugin-api";
-import type { JobStatus } from "./contract.ts";
+import { STOP_AFTER_FAILURES, type JobStatus } from "./contract.ts";
 import { el } from "./form.ts";
 import { button, call, childScope, errorText, plural, subscribeJob } from "./ui-common.ts";
 
 export function jobText(job: JobStatus): string {
 	const failed = job.failed ? ` ${plural(job.failed, "request", "requests")} failed${job.error ? `: ${job.error}` : "."}` : "";
 	if (job.running) {
-		const verb = job.cancelled ? "Cancelling" : job.kind === "import" ? "Drafting entries" : "Suggesting rewrites";
+		const verb = job.cancelled ? "Cancelling" : job.stopped ? "Stopping" : job.kind === "import" ? "Drafting entries" : "Suggesting rewrites";
 		return `${verb} with ${job.model}: ${job.done} of ${job.total} done.${failed}`;
 	}
+	const ended = job.stopped
+		? `Stopped because ${STOP_AFTER_FAILURES} requests in a row failed; ${plural(job.total - job.done, "request was", "requests were")} not sent. `
+		: job.cancelled
+			? "Cancelled. "
+			: "";
 	if (job.kind === "import") {
 		if (!job.total) return "No new problems to import.";
 		const parts = [`Drafted ${plural(job.written, "entry", "entries")} for review`];
 		if (job.empty) parts.push(`${plural(job.empty, "problem", "problems")} had nothing worth an entry`);
-		return `${job.cancelled ? "Cancelled. " : ""}${parts.join("; ")}.${failed}`;
+		return `${ended}${parts.join("; ")}.${failed}`;
 	}
 	if (!job.total) return "Every entry already uses the current writing style.";
-	return `${job.cancelled ? "Cancelled. " : ""}Suggested ${plural(job.written, "rewrite", "rewrites")} for review.${failed}`;
+	return `${ended}Suggested ${plural(job.written, "rewrite", "rewrites")} for review.${failed}`;
 }
 
 export interface JobLineOptions {
