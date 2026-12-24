@@ -86,11 +86,13 @@ function atomicWrite(file: string, content: string): void {
 	}
 }
 
-/** Up to 0.5.0 an entry could hold a suggested rewrite and a subject could have an emoji. Nothing
- * shows them any more, so drop them: an old suggestion would otherwise come back after a downgrade
- * and replace text edited since, and an unseen emoji would count as the subject's chosen look. */
+/** Up to 0.5.0 an entry could hold a suggested rewrite, a subject could have an emoji and the settings
+ * a drafting model. Nothing shows them any more, so drop them: an old suggestion would otherwise come
+ * back after a downgrade and replace text edited since, and an unseen emoji would count as the
+ * subject's chosen look. */
 function dropRetired(state: StoreState): void {
 	for (const entry of Object.values(state.entries) as (Entry & { rewrite?: unknown })[]) delete entry.rewrite;
+	delete (state.settings as Settings & { model?: unknown }).model;
 	state.subjectLooks = (state.subjectLooks as (SubjectLookRecord & { emoji?: unknown })[])
 		.map(({ emoji: _emoji, ...look }) => look)
 		.filter(look => look.icon || look.color);

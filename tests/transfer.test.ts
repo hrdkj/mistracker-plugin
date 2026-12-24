@@ -89,7 +89,7 @@ const NOW = new Date("2026-06-01T00:00:00.000Z");
 
 test("a library comes back whole from its JSON export", () => {
 	const source = state(entry(uuid(1)), entry(uuid(2), { status: "pending", origin: "import", toolCallId: "c2" }));
-	source.settings = { customStyle: "Write in Spanish.", model: { provider: "acme", id: "strong" } };
+	source.settings = { customStyle: "Write in Spanish." };
 	source.subjectLooks = [{ subject: "Statistics", icon: "sigma", color: "rose" }];
 	source.imports = { "chat1:c2": { at: "2026-01-01T00:00:00.000Z", entryId: uuid(2) }, "chat1:c3": { at: "2026-01-01T00:00:00.000Z" } };
 
@@ -101,7 +101,6 @@ test("a library comes back whole from its JSON export", () => {
 		drafts: 1,
 		looks: 1,
 		style: "restored",
-		model: "restored",
 	});
 	assert.deepEqual(target, source);
 	assert.deepEqual(mergeImport(target, roundTrip(source), NOW), { added: 0, updated: 0, skipped: 1, drafts: 0, looks: 0 }, "a second import changes nothing");

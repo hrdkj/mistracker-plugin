@@ -85,8 +85,6 @@ export interface Entry extends EntryFields {
 
 /** Plugin settings, edited in Mistracker's settings page and carried by the JSON export. */
 export interface Settings {
-	/** Model for drafting imports; absent uses the host's conversation default. */
-	model?: { provider: string; id: string };
 	/** The learner's own instructions for how entries are written; empty for the defaults. */
 	customStyle: string;
 }
@@ -97,13 +95,6 @@ export function validateCustomStyle(value: unknown): string {
 	const style = value.trim();
 	if (style.length > CUSTOM_STYLE_LIMIT) throw new Error(`Writing style must be at most ${CUSTOM_STYLE_LIMIT} characters.`);
 	return style;
-}
-
-/** Validate the learner's choice of drafting model. */
-export function validateModel(value: unknown): NonNullable<Settings["model"]> {
-	const model = value as { provider?: unknown; id?: unknown } | null | undefined;
-	if (!model || typeof model.provider !== "string" || !model.provider || typeof model.id !== "string" || !model.id) throw new Error("Choose a model.");
-	return { provider: model.provider, id: model.id };
 }
 
 export const FIELD_LIMITS: Record<Exclude<keyof EntryFields, "cause">, number> = {
@@ -289,9 +280,6 @@ export interface ExportFile {
 	content: string;
 }
 
-/** What an import did with a setting the file carries: filled it in, or kept the different one already here. */
-export type ImportedSetting = "restored" | "kept";
-
 export interface ImportResult {
 	added: number;
 	updated: number;
@@ -300,9 +288,9 @@ export interface ImportResult {
 	drafts: number;
 	/** Subjects whose picture or colour was filled in. */
 	looks: number;
-	/** Absent when the file has none, or the same one. */
-	style?: ImportedSetting;
-	model?: ImportedSetting;
+	/** Whether the file's writing style was filled in, or the learner's different one kept. Absent
+	 * when the file has none, or the same one. */
+	style?: "restored" | "kept";
 }
 
 /** A model the backend can use, or why it can't use one. */
@@ -334,8 +322,8 @@ export interface Operations {
 	"export-markdown": { input: NoInput; output: ExportFile };
 	"export-json": { input: NoInput; output: ExportFile };
 	"import-json": { input: { text: string }; output: ImportResult };
-	"get-settings": { input: NoInput; output: ModelChoice & { settings: Settings; defaultRules: string } };
-	"save-settings": { input: { customStyle?: string; model?: Settings["model"] | null }; output: { settings: Settings } };
+	"get-settings": { input: NoInput; output: { settings: Settings; defaultRules: string } };
+	"save-settings": { input: { customStyle: string }; output: { settings: Settings } };
 	"scan-sessions": { input: NoInput; output: ModelChoice & { sessions: number; busy: number; problems: number } };
 	"start-import": { input: NoInput; output: { job: JobStatus } };
 	"get-job": { input: NoInput; output: JobResult };

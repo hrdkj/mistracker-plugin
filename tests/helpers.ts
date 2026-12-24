@@ -55,10 +55,10 @@ export interface HostOptions {
 export const defaultCatalog = {
 	models: [
 		{ provider: "acme", id: "strong", name: "Acme Strong", supportedLevels: ["low", "high"] },
-		{ provider: "acme", id: "cheap", name: "Acme Cheap", supportedLevels: [] },
+		{ provider: "acme", id: "cheap", name: "Acme Cheap", supportedLevels: ["low"] },
 	],
 	defaults: { model: { provider: "acme", id: "strong" }, thinkingLevel: "high" },
-	slots: { strong: null, cheap: { model: { provider: "acme", id: "cheap" } }, vision: null },
+	slots: { strong: null, cheap: { model: { provider: "acme", id: "cheap" }, thinkingLevel: "low" }, vision: null },
 	rolePins: {},
 	providers: [],
 };

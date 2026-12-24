@@ -87,7 +87,7 @@ function host(options: Parameters<typeof setup>[1] = {}) {
 
 test("scan finds real misses the agent did not propose, skipping busy and teaching sessions", async () => {
 	const { call } = host();
-	assert.deepEqual(await call("scan-sessions"), { sessions: 2, busy: 1, problems: 2, model: "Acme Strong", modelError: undefined });
+	assert.deepEqual(await call("scan-sessions"), { sessions: 2, busy: 1, problems: 2, model: "Acme Cheap", modelError: undefined });
 });
 
 test("import drafts pending entries for review, records every decision, and never drafts a problem twice", async () => {
@@ -96,12 +96,12 @@ test("import drafts pending entries for review, records every decision, and neve
 	const job = await jobDone();
 	assert.deepEqual(
 		{ total: job.total, written: job.written, empty: job.empty, failed: job.failed, model: job.model },
-		{ total: 2, written: 1, empty: 1, failed: 0, model: "Acme Strong" },
+		{ total: 2, written: 1, empty: 1, failed: 0, model: "Acme Cheap" },
 	);
 	assert.ok(emitted.includes("job") && emitted.includes("changed"));
 
 	const draft = started.find(task => task.options.input.key === "s1:c1")!.options;
-	assert.deepEqual(draft.model, { provider: "acme", id: "strong", thinkingLevel: "high" });
+	assert.deepEqual(draft.model, { provider: "acme", id: "cheap", thinkingLevel: "low" });
 	assert.equal(draft.purpose, "user");
 	assert.match(draft.prompt, /Allowed causes: "Misconception"\./);
 	assert.match(draft.prompt, /Learner: Your thinking:\nP\(D\|\+\) = P\(\+\|D\) = 0\.9/);
@@ -195,20 +195,19 @@ test("a custom writing style reaches the practice agent and drafts", async () =>
 	assert.doesNotMatch(registrations.instructions[0]!.text, /writing preferences/);
 });
 
-test("drafting needs an available model and never falls back silently", async () => {
-	const none = host({ catalog: { models: [], defaults: null, slots: { strong: null, cheap: null, vision: null } } });
-	assert.match((await none.call("scan-sessions")).modelError, /No model is configured/);
-	await assert.rejects(async () => none.call("start-import"), /No model is configured/);
+test("drafting needs an available Cheap model and never falls back silently", async () => {
+	const catalog = (cheap: object | null) => ({
+		models: [{ provider: "acme", id: "strong", name: "Acme Strong", supportedLevels: [] }],
+		defaults: { model: { provider: "acme", id: "strong" } },
+		slots: { strong: { model: { provider: "acme", id: "strong" } }, cheap, vision: null },
+	});
+	const none = host({ catalog: catalog(null) });
+	assert.match((await none.call("scan-sessions")).modelError, /No Cheap model is set/);
+	await assert.rejects(async () => none.call("start-import"), /No Cheap model is set/);
 
-	const chosen = host();
-	await chosen.call("save-settings", { model: { provider: "acme", id: "gone" } });
-	await assert.rejects(async () => chosen.call("start-import"), /chosen in Mistracker's settings is not available/);
-	await chosen.call("save-settings", { model: { provider: "acme", id: "cheap" } });
-	await chosen.call("start-import");
-	await chosen.jobDone();
-	assert.deepEqual(chosen.started[0]!.options.model, { provider: "acme", id: "cheap" });
-	assert.deepEqual((await chosen.call("save-settings", { model: null })).settings, { customStyle: "" });
-	await assert.rejects(async () => chosen.call("save-settings", { model: { provider: "" } }), /Choose a model/);
+	const gone = host({ catalog: catalog({ model: { provider: "acme", id: "gone" } }) });
+	await assert.rejects(async () => gone.call("start-import"), /Your Cheap model is not available/);
+	assert.equal(gone.started.length, 0);
 });
 
 test("only one import runs at a time", async () => {
@@ -238,20 +237,11 @@ test("drafts from one session run in order and see the subjects chosen before th
 	);
 });
 
-test("settings show the writing style, the default rules and the model in use", async () => {
+test("settings show the writing style and the default rules", async () => {
 	const { call } = host();
 	const view = await call("get-settings");
 	assert.deepEqual(view.settings, { customStyle: "" });
 	assert.match(view.defaultRules, /### Writing the entry/);
-	assert.equal(view.model, "Acme Strong");
-	assert.equal(view.modelError, undefined);
-	await call("save-settings", { model: { provider: "acme", id: "cheap" } });
-	assert.equal((await call("get-settings")).model, "Acme Cheap");
-
-	const none = host({ catalog: { models: [], defaults: null, slots: { strong: null, cheap: null, vision: null } } });
-	const empty = await none.call("get-settings");
-	assert.equal(empty.model, null);
-	assert.match(empty.modelError, /No model is configured/);
 });
 
 test("cancel stops the running task and starts no more", async () => {
@@ -369,7 +359,7 @@ test("scan skips a problem that already has an entry, even with no import record
 	assert.equal((await restored.call("scan-sessions")).problems, 1);
 });
 
-test("a rewrite and an emoji left by 0.5.0 are dropped, and the rest of the entry and look stay", async () => {
+test("a rewrite, an emoji and a drafting model left by 0.5.0 are dropped, and the rest stays", async () => {
 	const dataDirectory = tempDir();
 	const now = new Date().toISOString();
 	const entry = {
@@ -384,6 +374,7 @@ test("a rewrite and an emoji left by 0.5.0 are dropped, and the rest of the entr
 		updatedAt: now,
 	};
 	const rewrite = { concept: "Old idea", whyHappened: "W.", howToAvoid: "H.", style: "2:default", createdAt: now };
+	const settings = { customStyle: "Keep it short.", model: { provider: "acme", id: "strong" } };
 	const subjectLooks = [
 		{ subject: "A", emoji: "🎲", color: "rose" },
 		{ subject: "B", emoji: "🧠" },
@@ -391,7 +382,7 @@ test("a rewrite and an emoji left by 0.5.0 are dropped, and the rest of the entr
 	];
 	fs.writeFileSync(
 		path.join(dataDirectory, STORE_FILE),
-		JSON.stringify({ version: 2, revision: 1, entries: { e1: { ...entry, style: "1:default", rewrite } }, subjectLooks }),
+		JSON.stringify({ version: 2, revision: 1, entries: { e1: { ...entry, style: "1:default", rewrite } }, subjectLooks, settings }),
 	);
 	const { call } = setup(dataDirectory);
 	const list = await call("list-entries");
@@ -399,6 +390,7 @@ test("a rewrite and an emoji left by 0.5.0 are dropped, and the rest of the entr
 	await call("update-entry", { id: "e1", edits: { howToAvoid: "My own fix." } });
 	const stored = JSON.parse(fs.readFileSync(path.join(dataDirectory, STORE_FILE), "utf8"));
 	assert.deepEqual([stored.entries.e1.howToAvoid, stored.entries.e1.rewrite], ["My own fix.", undefined]);
+	assert.deepEqual(stored.settings, { customStyle: "Keep it short." });
 	assert.deepEqual(stored.subjectLooks, [
 		{ subject: "A", color: "rose" },
 		{ subject: "C", icon: "dna" },

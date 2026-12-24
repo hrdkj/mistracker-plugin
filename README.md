@@ -18,14 +18,6 @@
 
 When a LearnHarness **practice agent** concludes a problem and spots a real gap in your reasoning, it proposes a structured mistake card right inside the session. Tweak any field in place if you want, click **Save**, and review every entry later in a searchable library organized by subject.
 
-| Feature | What it gives you |
-|---|---|
-| **In-session proposals** | Captures the concept, *why* your reasoning slipped, and *how to avoid* it right below the concluded problem |
-| **Actionable causes** | Color-coded tags separate wrong ideas, recall slips, wrong steps, and clunkier correct methods |
-| **Live inline editing** | Click any title, note, subject, or cause to edit Markdown and LaTeX right where you read it |
-| **Subject library** | A box for each subject, instant multi-word search, and customizable subject icons |
-| **Past sessions & backups** | Import missed problems from older sessions, customize the writing style, and export to Markdown or JSON |
-
 ## Why track mistakes?
 
 Grinding dozens of similar practice problems hoping your score improves is slow because repeating the surface steps hides *why* a breakdown happened. Fixing the underlying gap lets five focused problems teach you more than a hundred variations of the same drill.
@@ -121,9 +113,8 @@ The agent never looks at your saved mistakes unless you ask, so ordinary practic
 Open **Settings → Community plugins → Mistracker** to tailor how entries are written, catch up on older sessions, or export your library:
 
 - **Writing style:** Add custom instructions for length, tone, language, or checks to include after the built-in format rules (**Show the default writing rules**). Click **Save style** to apply it to future sessions and imports; entries you already saved stay as they are (**Reset to default** stages a reset with an **Undo** until you save).
-- **Import from practice sessions:** Click **Find problems** to scan past sessions for concluded problems with real gaps that don't have an entry yet, then **Draft N entries** to generate candidates in **To review**. Each problem is drafted at most once, and nothing is saved until you click **Save** (imported drafts stay until reviewed). If three requests in a row fail, for example because a key is wrong, the import stops; click **Find problems** again to draft the rest.
-- **Drafting model:** Pick a dedicated model for imports, or leave it on **Use default** to follow your LearnHarness conversation default (falling back to your **Cheap** model slot if unset). Each problem it drafts makes one model request.
-- **Export & import:** **Export Markdown** produces a clean study sheet grouped by subject that you can read before an exam or paste into an AI to quiz you. **Export JSON** saves a complete backup: saved entries, drafts you haven't decided on, subject icons and colors, your writing style and drafting model, and which past problems were already checked. Only dismissed and deleted entries are left out. **Import JSON** adds what's missing and updates entries only when the backup has newer edits, so it never replaces a writing style, model or subject look you already chose here.
+- **Import from practice sessions:** Click **Find problems** to scan past sessions for concluded problems with real gaps that don't have an entry yet, then **Draft N entries** to generate candidates in **To review**. Each problem is drafted at most once, and nothing is saved until you click **Save** (imported drafts stay until reviewed). If three requests in a row fail, for example because a key is wrong, the import stops; click **Find problems** again to draft the rest. Drafting uses the **Cheap** model you chose in LearnHarness (**Settings → Agent**), one request per problem.
+- **Export & import:** **Export Markdown** produces a clean study sheet grouped by subject that you can read before an exam or paste into an AI to quiz you. **Export JSON** saves a complete backup: saved entries, drafts you haven't decided on, subject icons and colors, your writing style, and which past problems were already checked. Only dismissed and deleted entries are left out. **Import JSON** adds what's missing and updates entries only when the backup has newer edits, so it never replaces a writing style or subject look you already chose here.
 
 *Screenshots use curated practice sessions in LearnHarness's default dark theme.*
 
@@ -131,22 +122,14 @@ Open **Settings → Community plugins → Mistracker** to tailor how entries are
 
 Requires LearnHarness **0.9.0** or newer.
 
-### From Community plugins
-
 1. Open **Settings → Community plugins → Browse** in LearnHarness, select **Mistracker**, and click **Install**.
 2. Enable **Mistracker** and start a **Practice** session—the **Mistracker** view appears in the sidebar.
-
-### Manual ZIP install
-
-1. Download `mistracker-<version>.zip` from the [latest release](https://github.com/hrdkj/mistracker-plugin/releases/latest).
-2. Extract it into the **plugins directory** shown under **Settings → Community plugins** so you have `<plugins-directory>/mistracker/dist/manifest.json`.
-3. Click **Refresh**, enable **Mistracker**, and start a **Practice** session.
 
 ### Updating
 
 LearnHarness updates Mistracker. Open **Settings → Community plugins → Mistracker**, click **Update now** when a new version is available, and restart LearnHarness. Turn on **Automatic updates** there to get new versions without the click. Your saved mistakes stay as they are.
 
-If that page says **Installed manually** or **Modified locally**, LearnHarness can't update your copy. This happens after a manual ZIP install, or if you ever updated with Mistracker's own **Check for updates** button, which versions up to 0.5.0 had. To fix it, reinstall once:
+If that page says **Installed manually** or **Modified locally**, LearnHarness can't update your copy. This happens if you installed it from a ZIP, or ever updated it with Mistracker's own **Check for updates** button, which versions up to 0.5.0 had. To fix it, reinstall once:
 
 1. Quit LearnHarness and move the `mistracker` folder out of the **plugins directory** shown under **Settings → Community plugins**.
 2. Open LearnHarness and install **Mistracker** from **Browse**, but don't enable it yet.

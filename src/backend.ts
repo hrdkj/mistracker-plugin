@@ -1,5 +1,5 @@
 import type { PluginBackendContext } from "learnharness-plugin-api";
-import { CHANGED_TOPIC, validateCustomStyle, validateModel, type Handlers, type OperationName, type Settings } from "./contract.ts";
+import { CHANGED_TOPIC, validateCustomStyle, type Handlers, type OperationName } from "./contract.ts";
 import { draftWorker } from "./drafting.ts";
 import { entryOperations } from "./entries.ts";
 import { WRITING_RULES, practiceInstructions } from "./instructions.ts";
@@ -44,18 +44,14 @@ export function activate(ctx: PluginBackendContext): void {
 			};
 		},
 
-		"get-settings": async () => ({ settings: store.get().settings, defaultRules: WRITING_RULES, ...(await jobs.modelChoice()) }),
+		"get-settings": () => ({ settings: store.get().settings, defaultRules: WRITING_RULES }),
 
 		"save-settings": input => {
-			const patch: Partial<Settings> = {};
-			if ("customStyle" in input) patch.customStyle = validateCustomStyle(input.customStyle);
-			if ("model" in input) patch.model = input.model === null ? undefined : validateModel(input.model);
+			const customStyle = validateCustomStyle(input.customStyle);
 			const before = store.get().settings.customStyle;
 			const settings = store.change(state => {
-				const next: Settings = { ...state.settings, ...patch };
-				if (!next.model) delete next.model;
-				state.settings = next;
-				return next;
+				state.settings.customStyle = customStyle;
+				return state.settings;
 			});
 			if (settings.customStyle !== before) {
 				applyInstructions();

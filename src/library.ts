@@ -5,7 +5,6 @@ import type { Entry, EntryFields, OperationOutput } from "./contract.ts";
 import { causeChip, el } from "./form.ts";
 import { type CommitField, isEditing, isFinishKey, isMenuOpen, liveCause, liveSubject, liveText } from "./live-field.ts";
 import { mountJobLine } from "./job-line.ts";
-import { hasNewReviewItems, readReviewOpen, writeReviewOpen } from "./review-fold.ts";
 import { createReviewSection } from "./review.ts";
 import { entryMatches, searchTerms } from "./search.ts";
 import { createMark, createSubjectEditor, paintMark } from "./subject-editor.ts";
@@ -92,14 +91,8 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 	/** Imported drafts dismissed while this view is open, shown with Undo. */
 	const dismissedDrafts = new Map<string, Entry>();
 	let jobRunning = false;
-	const storage = (() => {
-		try {
-			return doc.defaultView?.localStorage;
-		} catch {
-			return undefined;
-		}
-	})();
-	let reviewOpen = readReviewOpen(storage);
+	/** Starts collapsed, so waiting drafts don't push the library down; an import that adds some opens it. */
+	let reviewOpen = false;
 	/** Review item ids when an import started; new drafts after it open the section. */
 	let reviewBeforeJob: Set<string> | undefined;
 	/** The job ended; the next load is the last one that may auto-open for it. */
@@ -168,7 +161,6 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 		open: reviewOpen,
 		onToggle: open => {
 			reviewOpen = open;
-			writeReviewOpen(storage, open);
 		},
 	});
 
@@ -887,7 +879,6 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 					open: reviewOpen,
 					onToggle: open => {
 						reviewOpen = open;
-						writeReviewOpen(storage, open);
 					},
 				})
 			: undefined;
@@ -929,8 +920,8 @@ export function mountLibrary(ctx: PluginFrontendContext, container: HTMLElement,
 				}
 				if (next) {
 					data = next;
-					if (reviewBeforeJob && hasNewReviewItems(reviewBeforeJob, next.review)) {
-						// Open for this view only, so an explicit close stays the saved choice.
+					const before = reviewBeforeJob;
+					if (before && next.review.some(entry => !before.has(entry.id))) {
 						reviewOpen = true;
 						reviewBeforeJob = undefined;
 					}

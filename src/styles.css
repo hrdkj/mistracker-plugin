@@ -179,14 +179,13 @@
 /* biome-ignore lint/complexity/noImportantStyles: host controls and our own display rules must not show hidden elements. */
 .mt-root [hidden] { display: none !important; }
 
-/* Settings: writing style and model */
+/* Settings: writing style */
 .mt-root .mt-style-input { margin-top: 10px; min-height: 84px; border-radius: 4px; padding: 6px 8px; font-family: var(--font-ui, inherit); font-size: 12px; }
 .mt-root .mt-style-input::placeholder { color: color-mix(in oklab, var(--muted-foreground, #888) 60%, transparent); }
 .mt-root .mt-rules { margin-top: 8px; }
 .mt-root .mt-rules-summary { cursor: pointer; font-size: 12px; color: var(--muted-foreground, #8889); }
 .mt-root .mt-rules-summary:hover { color: var(--foreground, inherit); }
 .mt-root .mt-rules-text { margin: 6px 0 0; padding: 8px 10px; max-height: 320px; overflow: auto; border: 1px solid var(--border, #8885); border-radius: 4px; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
-.mt-root .mt-model-picker { display: inline-flex; }
 .mt-root .mt-job { margin-top: 6px; }
 
 @media (max-width: 640px) {

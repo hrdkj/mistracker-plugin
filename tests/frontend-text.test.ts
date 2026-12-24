@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { JobStatus } from "../src/contract.ts";
 import { jobText } from "../src/job-line.ts";
-import { importText, modelText } from "../src/settings.ts";
+import { importText } from "../src/settings.ts";
 
 const job = (fields: Partial<JobStatus>): JobStatus => ({
 	model: "Model A",
@@ -57,24 +57,13 @@ test("an import says what it added, filled in and left alone", () => {
 	const none = { added: 0, updated: 0, skipped: 0, drafts: 0, looks: 0 };
 	assert.equal(importText({ ...none, added: 1 }), "Imported 1 new entry.");
 	assert.equal(
-		importText({ added: 3, updated: 1, skipped: 2, drafts: 4, looks: 1, style: "restored", model: "restored" }),
-		"Imported 3 new entries; updated 1 with newer edits; skipped 2 you already had; added 4 still waiting for you to save or dismiss. Restored your writing style, your drafting model, and the look of 1 subject.",
+		importText({ added: 3, updated: 1, skipped: 2, drafts: 4, looks: 1, style: "restored" }),
+		"Imported 3 new entries; updated 1 with newer edits; skipped 2 you already had; added 4 still waiting for you to save or dismiss. Restored your writing style and the look of 1 subject.",
 	);
 	assert.equal(importText({ ...none, style: "restored", looks: 2 }), "Imported 0 new entries. Restored your writing style and the look of 2 subjects.");
 	assert.equal(importText({ ...none, style: "kept" }), "Imported 0 new entries. Kept the writing style you have here, not the one in the file.");
-	assert.equal(
-		importText({ ...none, style: "kept", model: "kept" }),
-		"Imported 0 new entries. Kept the writing style and drafting model you have here, not the ones in the file.",
-	);
 });
 
 test("a job with nothing to do says there was nothing", () => {
 	assert.equal(jobText(job({})), "No new problems to import.");
-});
-
-test("the model row names the model that will be used", () => {
-	assert.equal(modelText({ model: "Model A" }, true), "Using Model A.");
-	assert.equal(modelText({ model: "Model B" }, false), "No model chosen. Imports use Model B, from your LearnHarness settings.");
-	assert.throws(() => modelText({ model: null, modelError: "No model is configured." }, false), { message: "No model is configured." });
-	assert.throws(() => modelText({ model: null }, true), { message: "No model is available." });
 });

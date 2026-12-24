@@ -5,8 +5,7 @@ import type { Entry, JobStatus, OperationName, SubjectLookRecord } from "../src/
 import { ICONS } from "../src/subject-icons.ts";
 import { mountLibrary } from "../src/library.ts";
 import { renderReview } from "../src/review.ts";
-import { REVIEW_OPEN_KEY } from "../src/review-fold.ts";
-import { refreshers } from "../src/ui-common.ts";
+import { jobRefreshers, refreshers } from "../src/ui-common.ts";
 
 class FakeClassList {
 	private set = new Set<string>();
@@ -265,13 +264,11 @@ class FakeDocument {
 	body: FakeElement;
 	documentElement: FakeElement;
 	defaultView: {
-		localStorage: { getItem(k: string): string | null; setItem(k: string, v: string): void };
 		ResizeObserver: new (cb: () => void) => { observe(el: FakeElement): void; disconnect(): void };
 		IntersectionObserver?: new (
 			cb: (entries: { target: FakeElement; isIntersecting: boolean }[]) => void,
 		) => { observe(el: FakeElement): void; unobserve(el: FakeElement): void; disconnect(): void };
 	};
-	storage = new Map<string, string>();
 	observers: { target: FakeElement; cb: () => void; disconnected: boolean }[] = [];
 	intersectionObservers: { targets: Set<FakeElement>; cb: (entries: { target: FakeElement; isIntersecting: boolean }[]) => void; disconnected: boolean }[] = [];
 
@@ -280,12 +277,6 @@ class FakeDocument {
 		this.documentElement = new FakeElement(this, "html");
 		const doc = this;
 		this.defaultView = {
-			localStorage: {
-				getItem: key => doc.storage.get(key) ?? null,
-				setItem: (key, value) => {
-					doc.storage.set(key, value);
-				},
-			},
 			ResizeObserver: class {
 				record: { target: FakeElement; cb: () => void; disconnected: boolean };
 				constructor(cb: () => void) {
@@ -421,14 +412,12 @@ function createHarness(
 		entries?: Entry[];
 		review?: Entry[];
 		job?: JobStatus | null;
-		reviewOpen?: boolean;
 		intersectionObserver?: boolean;
 		longProblemIds?: string[];
 		onCall?: (name: OperationName, input: any) => any;
 	} = {},
 ) {
 	const doc = new FakeDocument({ intersectionObserver: options.intersectionObserver });
-	if (options.reviewOpen) doc.storage.set(REVIEW_OPEN_KEY, "1");
 	const rootContainer = doc.createElement("div");
 	doc.body.append(rootContainer);
 
@@ -448,6 +437,9 @@ function createHarness(
 
 	const emitChanged = () => {
 		for (const refresh of [...refreshers]) refresh();
+	};
+	const emitJob = () => {
+		for (const refresh of [...jobRefreshers]) refresh();
 	};
 
 	const subjectsOf = () => [...new Set(state.entries.filter(e => e.status === "saved").map(e => e.subject))];
@@ -575,6 +567,7 @@ function createHarness(
 		state,
 		counts,
 		emitChanged,
+		emitJob,
 		flush,
 		ctx,
 		cleanup: () => {
@@ -698,7 +691,7 @@ test("rebuilds only the row whose updatedAt or status changes, and runs one load
 test("folded review section renders body items only when opened and preserves toggle focus across updates", async () => {
 	const d1 = makeEntry({ id: "d1", status: "pending", origin: "import", concept: "Draft 1", problemStatement: "Problem 1" });
 	const d2 = makeEntry({ id: "d2", status: "pending", origin: "import", concept: "Draft 2", createdAt: "2026-03-01T11:00:00.000Z" });
-	const h = createHarness({ review: [d1, d2], reviewOpen: false });
+	const h = createHarness({ review: [d1, d2] });
 	await h.flush();
 
 	const toggle = h.rootContainer.find(el => el.classList.contains("mt-review-toggle"))!;
@@ -731,7 +724,6 @@ test("folded review section renders body items only when opened and preserves to
 	assert.equal(toggle.getAttribute("aria-expanded"), "true");
 	assert.equal(body.hidden, false);
 	assert.equal(body.children.length, 3);
-	assert.equal(h.doc.storage.get(REVIEW_OPEN_KEY), "1");
 	const mountsAfterOpen = h.counts.markdownMounts.length;
 	assert.equal(mountsAfterOpen > 0, true);
 
@@ -767,7 +759,6 @@ test("folded review section renders body items only when opened and preserves to
 		itemSignals.every(s => s.aborted),
 		true,
 	);
-	assert.equal(h.doc.storage.get(REVIEW_OPEN_KEY), "0");
 
 	h.cleanup();
 });
@@ -785,12 +776,21 @@ test("reuses the subject heading and its Edit button, and auto-opens review when
 		cancelled: false,
 		stopped: false,
 	};
-	const h = createHarness({ entries: [e1], job: jobRunning, reviewOpen: false });
+	const waiting = makeEntry({ id: "d0", status: "pending", origin: "import", concept: "Already waiting" });
+	const h = createHarness({ entries: [e1], review: [waiting] });
+	await h.flush();
+	h.state.job = jobRunning;
+	h.emitJob();
 	await h.flush();
 
 	const renameBtn = h.rootContainer.findAll(el => el.tagName === "button").find(b => b.textContent === "Edit subject")!;
 	renameBtn.focus();
 	assert.equal(h.doc.activeElement, renameBtn);
+
+	// An import that hasn't drafted anything yet leaves the section closed.
+	h.emitChanged();
+	await h.flush();
+	assert.equal(h.rootContainer.find(el => el.classList.contains("mt-review-body"))!.hidden, true);
 
 	// Job adds a new review draft -> auto-opens review section while keeping focus on Rename subject.
 	h.state.review.push(makeEntry({ id: "d1", status: "pending", origin: "import", concept: "Draft 1" }));
@@ -799,7 +799,7 @@ test("reuses the subject heading and its Edit button, and auto-opens review when
 
 	const body = h.rootContainer.find(el => el.classList.contains("mt-review-body"))!;
 	assert.equal(body.hidden, false);
-	assert.equal(body.children.length, 1);
+	assert.equal(body.children.length, 2);
 	assert.equal(h.doc.activeElement, renameBtn);
 
 	h.cleanup();

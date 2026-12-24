@@ -31,23 +31,15 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 		if (!ctx.signal.aborted) ctx.events.emit(JOB_TOPIC);
 	};
 
-	/** The model that drafts imports: the learner's choice, else the host's
-	 * conversation default, else its cheap slot. Never a silent fallback to another model. */
+	/** The model that drafts imports: the one in LearnHarness's Cheap slot, which LearnHarness also
+	 * uses for background work such as grading. Never a silent fallback to another model. */
 	const resolveModel = async (): Promise<{ spec: PluginModelSpec; name: string }> => {
 		const catalog = await ctx.inference.catalog();
 		if (ctx.signal.aborted) throw new Error("Mistracker is not active.");
-		const chosen = store.get().settings.model;
-		const pin: { model: { provider: string; id: string }; thinkingLevel?: PluginModelSpec["thinkingLevel"] } | null = chosen
-			? { model: chosen }
-			: (catalog.defaults ?? catalog.slots?.cheap ?? null);
-		if (!pin) throw new Error("No model is configured. Choose one in Mistracker's settings, or set a default model in LearnHarness.");
+		const pin = catalog.slots?.cheap;
+		if (!pin) throw new Error("No Cheap model is set. Choose one in LearnHarness under Settings → Agent.");
 		const entry = catalog.models.find(model => model.provider === pin.model.provider && model.id === pin.model.id);
-		if (!entry)
-			throw new Error(
-				chosen
-					? "The model chosen in Mistracker's settings is not available. Choose another one."
-					: "The default model is not available. Choose a model in Mistracker's settings.",
-			);
+		if (!entry) throw new Error("Your Cheap model is not available. Choose another one in LearnHarness under Settings → Agent.");
 		const thinkingLevel = pin.thinkingLevel && entry.supportedLevels.includes(pin.thinkingLevel) ? pin.thinkingLevel : undefined;
 		return { spec: { ...pin.model, ...(thinkingLevel ? { thinkingLevel } : {}) }, name: entry.name };
 	};
@@ -272,5 +264,5 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 		},
 	} satisfies Partial<Handlers>;
 
-	return { operations, modelChoice, current: () => job ?? null };
+	return { operations, current: () => job ?? null };
 }

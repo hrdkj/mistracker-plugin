@@ -3,12 +3,10 @@ import { problemKey } from "./backfill.ts";
 import {
 	validateCustomStyle,
 	validateFields,
-	validateModel,
 	validateSubject,
 	validateSubjectLook,
 	type Entry,
 	type EntryFields,
-	type ImportedSetting,
 	type ImportResult,
 	type Settings,
 	type SubjectLookRecord,
@@ -138,7 +136,7 @@ export function parseJsonExport(raw: string, now = new Date()): ImportFile {
 function parseSettings(value: unknown): Settings {
 	const input = asRecord(value);
 	try {
-		return { customStyle: validateCustomStyle(input.customStyle ?? ""), ...(input.model ? { model: validateModel(input.model) } : {}) };
+		return { customStyle: validateCustomStyle(input.customStyle ?? "") };
 	} catch (error) {
 		throw new Error(`Settings: ${errorText(error)} Nothing was imported.`);
 	}
@@ -195,12 +193,6 @@ export function addImported(state: StoreState, entries: Entry[], now = new Date(
 	return { added, updated, skipped: entries.length - added - updated };
 }
 
-/** What to do with a setting from the file: only one the learner hasn't set here is filled in. */
-function importedSetting(own: unknown, incoming: unknown): ImportedSetting | undefined {
-	if (!incoming || JSON.stringify(own) === JSON.stringify(incoming)) return undefined;
-	return own ? "kept" : "restored";
-}
-
 /** Merge a whole export into the library. Apart from newer edits to saved entries, it only adds
  * what is missing: a draft whose problem this library already handled, and a look or setting the
  * learner already chose here, stay as they are. */
@@ -221,12 +213,10 @@ export function mergeImport(state: StoreState, file: ImportFile, now = new Date(
 	state.subjectLooks.push(...looks);
 	result.looks = looks.length;
 
-	const { customStyle, model } = file.settings;
-	const styleOutcome = importedSetting(state.settings.customStyle, customStyle);
-	if (styleOutcome) result.style = styleOutcome;
-	if (styleOutcome === "restored") state.settings.customStyle = customStyle;
-	const modelOutcome = importedSetting(state.settings.model, model);
-	if (modelOutcome) result.model = modelOutcome;
-	if (modelOutcome === "restored") state.settings.model = model;
+	const { customStyle } = file.settings;
+	if (customStyle && customStyle !== state.settings.customStyle) {
+		result.style = state.settings.customStyle ? "kept" : "restored";
+		if (result.style === "restored") state.settings.customStyle = customStyle;
+	}
 	return result;
 }

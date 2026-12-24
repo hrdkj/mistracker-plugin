@@ -1,7 +1,6 @@
-/** Mistracker settings: writing style, drafting model, import from practice sessions,
- * and export and import entries. */
+/** Mistracker settings: writing style, import from practice sessions, and export and import entries. */
 import type { PluginFrontendContext } from "learnharness-plugin-api";
-import { CUSTOM_STYLE_LIMIT, type ExportFile, type ImportResult, type ModelChoice, type OperationOutput, type Settings } from "./contract.ts";
+import { CUSTOM_STYLE_LIMIT, type ExportFile, type ImportResult, type OperationOutput } from "./contract.ts";
 import { el } from "./form.ts";
 import { mountJobLine } from "./job-line.ts";
 import { button, call, childScope, errorText, plural } from "./ui-common.ts";
@@ -17,14 +16,6 @@ function download(doc: Document, file: ExportFile, type: string): void {
 	setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-/** What the Drafting model row says. Without a choice here the backend takes the host's
- * Strong model, else its Cheap model, so name the model it will actually use rather than
- * a "default". Throws when no model can be used. */
-export function modelText(view: ModelChoice, chosen: boolean): string {
-	if (!view.model) throw new Error(view.modelError ?? "No model is available.");
-	return chosen ? `Using ${view.model}.` : `No model chosen. Imports use ${view.model}, from your LearnHarness settings.`;
-}
-
 /** What an import added and filled in, and which of the learner's own settings it left alone. */
 export function importText(result: ImportResult): string {
 	const parts = [`Imported ${plural(result.added, "new entry", "new entries")}`];
@@ -32,18 +23,12 @@ export function importText(result: ImportResult): string {
 	if (result.skipped) parts.push(`skipped ${result.skipped} you already had`);
 	if (result.drafts) parts.push(`added ${result.drafts} still waiting for you to save or dismiss`);
 	const list = new Intl.ListFormat("en");
-	const settings = [
-		["writing style", result.style],
-		["drafting model", result.model],
-	] as const;
-	const named = (outcome: "restored" | "kept") => settings.filter(([, value]) => value === outcome).map(([name]) => name);
-	const restored = named("restored").map(name => `your ${name}`);
+	const restored = result.style === "restored" ? ["your writing style"] : [];
 	if (result.looks) restored.push(`the look of ${plural(result.looks, "subject", "subjects")}`);
-	const kept = named("kept");
 	return [
 		`${parts.join("; ")}.`,
 		...(restored.length ? [`Restored ${list.format(restored)}.`] : []),
-		...(kept.length ? [`Kept the ${list.format(kept)} you have here, not the one${kept.length > 1 ? "s" : ""} in the file.`] : []),
+		...(result.style === "kept" ? ["Kept the writing style you have here, not the one in the file."] : []),
 	].join(" ");
 }
 
@@ -156,35 +141,15 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 	control(undoSlot, { label: "Undo", variant: "ghost", onClick: undoReset });
 	showUndo(null);
 
-	const model = section("Drafting model", "Imports use this model, one request per problem. Requests can cost money on paid connections.", true);
-	const runModel = runner(model);
-	const pickerSlot = el(doc, "div", "mt-model-picker");
-	model.actions.append(pickerSlot);
-	const saveModel = (value: Settings["model"] | null) =>
-		runModel(async () => {
-			await call(ctx, "save-settings", { model: value });
-			const view = await call(ctx, "get-settings", {});
-			modelPicker?.update({ value: view.settings.model });
-			return modelText(view, !!view.settings.model);
-		});
 	/** Show the saved settings. Text typed in the style box but not saved stays there. */
 	const showSettings = (view: OperationOutput<"get-settings">) => {
 		if (styleInput.value === savedStyle) styleInput.value = view.settings.customStyle;
 		savedStyle = view.settings.customStyle;
-		modelPicker?.update({ value: view.settings.model });
-		model.status.textContent = model.error.textContent = "";
-		try {
-			model.status.textContent = modelText(view, !!view.settings.model);
-		} catch (failure) {
-			model.error.textContent = errorText(failure);
-		}
 	};
-	let modelPicker: ReturnType<PluginFrontendContext["ui"]["mountModelPicker"]> | undefined;
-	control(model.actions, { label: "Use default", variant: "ghost", title: "Use the model from your LearnHarness settings", onClick: () => saveModel(null) });
 
 	const importing = section(
 		"Import from practice sessions",
-		"Find finished practice problems where you had a real miss but got no mistake entry, such as sessions from before you installed Mistracker, and draft one entry for each. Drafts wait for your review at the top of the Mistracker library; nothing is saved without you.",
+		"Find finished practice problems where you had a real miss but got no mistake entry, such as sessions from before you installed Mistracker, and draft one entry for each. Drafts wait for your review at the top of the Mistracker library; nothing is saved without you. Drafting uses your Cheap model from LearnHarness, one request per problem, which can cost money on paid connections.",
 		true,
 	);
 	const runImport = runner(importing);
@@ -235,7 +200,6 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 			if (signal.aborted) return;
 			styleInput.disabled = false;
 			rulesText.textContent = view.defaultRules;
-			modelPicker = ctx.ui.mountModelPicker(pickerSlot, { value: view.settings.model, onChange: value => saveModel(value) }, { signal });
 			showSettings(view);
 		} catch (failure) {
 			if (!signal.aborted) writing.error.textContent = errorText(failure);
@@ -244,7 +208,7 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 
 	const data = section(
 		"Data",
-		"Export your saved mistakes as Markdown to read or give to an AI, or as JSON to back up everything, including drafts to review, subject looks and these settings. Importing a JSON export adds what you don't have yet and updates entries it has newer edits for; settings you chose here stay.",
+		"Export your saved mistakes as Markdown to read or give to an AI, or as JSON to back up everything, including drafts to review, subject looks and your writing style. Importing a JSON export adds what you don't have yet and updates entries it has newer edits for; a writing style or look you chose here stays.",
 		true,
 	);
 	const runData = runner(data);
@@ -270,7 +234,7 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 			void runData(async () => {
 				const result = await call(ctx, "import-json", { text: await file.text() });
 				// Otherwise this page would still show, and could save again, the settings from before.
-				if (result.style === "restored" || result.model === "restored") showSettings(await call(ctx, "get-settings", {}));
+				if (result.style === "restored") showSettings(await call(ctx, "get-settings", {}));
 				return importText(result);
 			});
 		},

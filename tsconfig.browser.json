@@ -12,7 +12,6 @@
     "src/card.ts",
     "src/library.ts",
     "src/review.ts",
-    "src/review-fold.ts",
     "src/settings.ts",
     "src/job-line.ts",
     "src/form.ts",
