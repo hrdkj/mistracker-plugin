@@ -55,10 +55,10 @@ export interface HostOptions {
 export const defaultCatalog = {
 	models: [
 		{ provider: "acme", id: "strong", name: "Acme Strong", supportedLevels: ["low", "high"] },
-		{ provider: "acme", id: "cheap", name: "Acme Cheap", supportedLevels: [] },
+		{ provider: "acme", id: "cheap", name: "Acme Cheap", supportedLevels: ["low"] },
 	],
 	defaults: { model: { provider: "acme", id: "strong" }, thinkingLevel: "high" },
-	slots: { strong: null, cheap: { model: { provider: "acme", id: "cheap" } }, vision: null },
+	slots: { strong: null, cheap: { model: { provider: "acme", id: "cheap" }, thinkingLevel: "low" }, vision: null },
 	rolePins: {},
 	providers: [],
 };
@@ -118,8 +118,7 @@ export function setup(dataDirectory = tempDir(), options: HostOptions = {}) {
 		},
 	};
 	const ctx = {
-		manifest: { id: "mistracker", version: "0.3.0", minAppVersion: "0.6.0" },
-		directory: path.join(dataDirectory, "..", "dist"),
+		manifest: { id: "mistracker", version: "0.3.0", minAppVersion: "0.9.0" },
 		dataDirectory,
 		signal: controller.signal,
 		cleanup: () => {},
@@ -167,7 +166,7 @@ export function setup(dataDirectory = tempDir(), options: HostOptions = {}) {
 	const tools = (chatId = "chat1") => registrations.tools[0]!.create({ chatId, agent: "practice" });
 	const tool = (chatId = "chat1") => tools(chatId)[0];
 	const listTool = (chatId = "chat1") => tools(chatId).find(t => t.name === "list_mistakes");
-	/** Wait until the running import or rewrite job has finished. */
+	/** Wait until the running import has finished. */
 	const jobDone = async () => {
 		while ((await call("get-job")).job?.running) await new Promise(resolve => setImmediate(resolve));
 		return (await call("get-job")).job;

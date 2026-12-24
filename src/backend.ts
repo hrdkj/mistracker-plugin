@@ -1,12 +1,11 @@
 import type { PluginBackendContext } from "learnharness-plugin-api";
-import { CHANGED_TOPIC, validateCustomStyle, validateModel, type Handlers, type OperationName, type Settings } from "./contract.ts";
-import { draftWorker, rewriteWorker } from "./drafting.ts";
+import { CHANGED_TOPIC, validateCustomStyle, type Handlers, type OperationName } from "./contract.ts";
+import { draftWorker } from "./drafting.ts";
 import { entryOperations } from "./entries.ts";
 import { WRITING_RULES, practiceInstructions } from "./instructions.ts";
 import { createJobs } from "./jobs.ts";
-import { isExpired, openStore, outdatedEntries, pruneEntries, reviewEntries, savedEntries, savedSubjects, styleKey } from "./store.ts";
+import { isExpired, openStore, pruneEntries, reviewEntries, savedEntries, savedSubjects } from "./store.ts";
 import { createListTool, createProposeTool } from "./tool.ts";
-import { updateOperations } from "./update.ts";
 import { isRecord } from "./util.ts";
 
 export function activate(ctx: PluginBackendContext): void {
@@ -17,7 +16,6 @@ export function activate(ctx: PluginBackendContext): void {
 	const notify = () => {
 		if (!ctx.signal.aborted) ctx.events.emit(CHANGED_TOPIC);
 	};
-	const currentStyle = () => styleKey(store.get().settings.customStyle);
 
 	// Re-registered when the learner changes their writing style; affects future turns.
 	let unregisterInstructions = ctx.registerInstructions({ agents: ["practice"], text: practiceInstructions(store.get().settings.customStyle) });
@@ -27,14 +25,12 @@ export function activate(ctx: PluginBackendContext): void {
 	};
 	ctx.registerTools({ agents: ["practice"], create: context => [createProposeTool(ctx, store, context, notify), createListTool(ctx, store)] });
 	ctx.cleanup(ctx.workers.register(draftWorker));
-	ctx.cleanup(ctx.workers.register(rewriteWorker));
 
 	const jobs = createJobs(ctx, store, notify);
 
 	const handlers: Handlers = {
 		...entryOperations(store, notify, applyInstructions),
 		...jobs.operations,
-		...updateOperations(ctx),
 
 		"list-entries": () => {
 			const state = store.get();
@@ -44,29 +40,24 @@ export function activate(ctx: PluginBackendContext): void {
 				subjects,
 				looks: state.subjectLooks.filter(look => subjects.includes(look.subject)),
 				review: reviewEntries(state),
-				outdated: outdatedEntries(state, currentStyle()).length,
 				job: jobs.current(),
 			};
 		},
 
-		"get-settings": async () => ({ settings: store.get().settings, defaultRules: WRITING_RULES, ...(await jobs.modelChoice()) }),
+		"get-settings": () => ({ settings: store.get().settings, defaultRules: WRITING_RULES }),
 
 		"save-settings": input => {
-			const patch: Partial<Settings> = {};
-			if ("customStyle" in input) patch.customStyle = validateCustomStyle(input.customStyle);
-			if ("model" in input) patch.model = input.model === null ? undefined : validateModel(input.model);
+			const customStyle = validateCustomStyle(input.customStyle);
 			const before = store.get().settings.customStyle;
 			const settings = store.change(state => {
-				const next: Settings = { ...state.settings, ...patch };
-				if (!next.model) delete next.model;
-				state.settings = next;
-				return next;
+				state.settings.customStyle = customStyle;
+				return state.settings;
 			});
 			if (settings.customStyle !== before) {
 				applyInstructions();
 				notify();
 			}
-			return { settings, outdated: outdatedEntries(store.get(), currentStyle()).length };
+			return { settings };
 		},
 	};
 

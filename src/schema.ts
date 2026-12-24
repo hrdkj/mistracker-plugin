@@ -1,5 +1,5 @@
 /** JSON schemas the model fills in: the propose_mistake tool's parameters and the drafting
- * workers' results. Each is a plain JSON schema, which is what the host checks and sends to
+ * worker's result. Each is a plain JSON schema, which is what the host checks and sends to
  * the model, typed with TypeBox's types so the tool's params are typed too. */
 import type { TArray, TInteger, TNull, TObject, TOptional, TProperties, TSchema, TString, TUnion, TUnsafe } from "typebox";
 import { CAUSE_MEANINGS, CAUSES, type Cause, FIELD_LIMITS } from "./contract.ts";
@@ -14,22 +14,16 @@ const object = <P extends TProperties>(properties: P) =>
 	typed<TObject<P>>({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
 const orNull = <T extends TSchema>(schema: T) => typed<TUnion<[T, TNull]>>({ anyOf: [schema, { type: "null" }] });
 
-const concept = text(FIELD_LIMITS.concept, "Short name for the idea the learner got wrong, or for the better method.");
-const whyHappened = text(FIELD_LIMITS.whyHappened, "In first person: the exact step I took and the wrong assumption behind it.");
-const howToAvoid = text(FIELD_LIMITS.howToAvoid, "The cue in a problem that should trigger the fix, and the action to take.");
-
-/** The entry fields, shared by the tool and the drafting workers. */
+/** The entry fields, shared by the tool and the drafting worker. */
 export const ENTRY_PARAMETERS = object({
 	subject: text(FIELD_LIMITS.subject, "Broad course-level subject, e.g. Statistics, Biology, Machine Learning."),
-	concept,
+	concept: text(FIELD_LIMITS.concept, "Short name for the idea the learner got wrong, or for the better method."),
 	cause: oneOf<Cause>(CAUSES, `What went wrong: ${CAUSES.map(cause => `"${cause}": ${CAUSE_MEANINGS[cause]}`).join("; ")}.`),
-	whyHappened,
-	howToAvoid,
+	whyHappened: text(FIELD_LIMITS.whyHappened, "In first person: the exact step I took and the wrong assumption behind it."),
+	howToAvoid: text(FIELD_LIMITS.howToAvoid, "The cue in a problem that should trigger the fix, and the action to take."),
 });
 
 export const DRAFT_RESULT_SCHEMA = object({ entry: orNull(ENTRY_PARAMETERS) });
-
-export const REWRITE_RESULT_SCHEMA = object({ concept, whyHappened, howToAvoid });
 
 /** Bounds of the read-only list_mistakes tool, so one call stays small in the agent's context. Full
  * pages carry trimmed notes; summary pages carry one line per entry so a whole subject fits in one call;

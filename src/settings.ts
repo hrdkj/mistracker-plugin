@@ -1,7 +1,6 @@
-/** Mistracker settings: writing style, drafting model, import from practice sessions,
- * export and import entries, and update the plugin from GitHub. */
+/** Mistracker settings: writing style, import from practice sessions, and export and import entries. */
 import type { PluginFrontendContext } from "learnharness-plugin-api";
-import { CUSTOM_STYLE_LIMIT, type ExportFile, type ImportResult, type ModelChoice, type OperationOutput, type Settings } from "./contract.ts";
+import { CUSTOM_STYLE_LIMIT, type ExportFile, type ImportResult, type OperationOutput } from "./contract.ts";
 import { el } from "./form.ts";
 import { mountJobLine } from "./job-line.ts";
 import { button, call, childScope, errorText, plural } from "./ui-common.ts";
@@ -17,14 +16,6 @@ function download(doc: Document, file: ExportFile, type: string): void {
 	setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-/** What the Drafting model row says. Without a choice here the backend takes the host's
- * Strong model, else its Cheap model, so name the model it will actually use rather than
- * a "default". Throws when no model can be used. */
-export function modelText(view: ModelChoice, chosen: boolean): string {
-	if (!view.model) throw new Error(view.modelError ?? "No model is available.");
-	return chosen ? `Using ${view.model}.` : `No model chosen. Imports and rewrites use ${view.model}, from your LearnHarness settings.`;
-}
-
 /** What an import added and filled in, and which of the learner's own settings it left alone. */
 export function importText(result: ImportResult): string {
 	const parts = [`Imported ${plural(result.added, "new entry", "new entries")}`];
@@ -32,18 +23,12 @@ export function importText(result: ImportResult): string {
 	if (result.skipped) parts.push(`skipped ${result.skipped} you already had`);
 	if (result.drafts) parts.push(`added ${result.drafts} still waiting for you to save or dismiss`);
 	const list = new Intl.ListFormat("en");
-	const settings = [
-		["writing style", result.style],
-		["drafting model", result.model],
-	] as const;
-	const named = (outcome: "restored" | "kept") => settings.filter(([, value]) => value === outcome).map(([name]) => name);
-	const restored = named("restored").map(name => `your ${name}`);
+	const restored = result.style === "restored" ? ["your writing style"] : [];
 	if (result.looks) restored.push(`the look of ${plural(result.looks, "subject", "subjects")}`);
-	const kept = named("kept");
 	return [
 		`${parts.join("; ")}.`,
 		...(restored.length ? [`Restored ${list.format(restored)}.`] : []),
-		...(kept.length ? [`Kept the ${list.format(kept)} you have here, not the one${kept.length > 1 ? "s" : ""} in the file.`] : []),
+		...(result.style === "kept" ? ["Kept the writing style you have here, not the one in the file."] : []),
 	].join(" ");
 }
 
@@ -97,7 +82,7 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 
 	const writing = section(
 		"Writing style",
-		"How entries are written: tone, length, language, or anything to always include. Applies to new proposals, imports and rewrites. Leave empty for the default rules.",
+		"How entries are written: tone, length, language, or anything to always include. Applies to new proposals and imports; saved entries stay as they are. Leave empty for the default rules.",
 	);
 	const runWriting = runner(writing);
 	const styleInput = el(doc, "textarea", "mt-input mt-textarea mt-style-input");
@@ -126,14 +111,10 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 			const result = await call(ctx, "save-settings", { customStyle: styleInput.value });
 			savedStyle = styleInput.value = result.settings.customStyle;
 			showUndo(null);
-			const base = result.settings.customStyle ? "Saved. New proposals, imports and rewrites follow your style." : "Saved. Entries use the default rules.";
-			const outdated = result.outdated
-				? ` ${plural(result.outdated, "saved entry was", "saved entries were")} written in another style; you can rewrite them from the Mistracker library.`
-				: "";
-			return base + outdated;
+			return result.settings.customStyle ? "Saved. New proposals and imports follow your style." : "Saved. New entries use the default rules.";
 		});
-	/** Only clears the box: saving an empty style marks every entry written in your style
-	 * as outdated, so that waits for Save, and Undo brings the text back until then. */
+	/** Only clears the box: the saved style may be long and hand-written, so dropping it waits
+	 * for Save, and Undo brings the text back until then. */
 	const resetStyle = () => {
 		if (styleInput.disabled) return;
 		writing.error.textContent = "";
@@ -160,35 +141,15 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 	control(undoSlot, { label: "Undo", variant: "ghost", onClick: undoReset });
 	showUndo(null);
 
-	const model = section("Drafting model", "Imports and rewrites use this model, one request per entry. Requests can cost money on paid connections.", true);
-	const runModel = runner(model);
-	const pickerSlot = el(doc, "div", "mt-model-picker");
-	model.actions.append(pickerSlot);
-	const saveModel = (value: Settings["model"] | null) =>
-		runModel(async () => {
-			await call(ctx, "save-settings", { model: value });
-			const view = await call(ctx, "get-settings", {});
-			modelPicker?.update({ value: view.settings.model });
-			return modelText(view, !!view.settings.model);
-		});
 	/** Show the saved settings. Text typed in the style box but not saved stays there. */
 	const showSettings = (view: OperationOutput<"get-settings">) => {
 		if (styleInput.value === savedStyle) styleInput.value = view.settings.customStyle;
 		savedStyle = view.settings.customStyle;
-		modelPicker?.update({ value: view.settings.model });
-		model.status.textContent = model.error.textContent = "";
-		try {
-			model.status.textContent = modelText(view, !!view.settings.model);
-		} catch (failure) {
-			model.error.textContent = errorText(failure);
-		}
 	};
-	let modelPicker: ReturnType<PluginFrontendContext["ui"]["mountModelPicker"]> | undefined;
-	control(model.actions, { label: "Use default", variant: "ghost", title: "Use the model from your LearnHarness settings", onClick: () => saveModel(null) });
 
 	const importing = section(
 		"Import from practice sessions",
-		"Find finished practice problems where you had a real miss but got no mistake entry, such as sessions from before you installed Mistracker, and draft one entry for each. Drafts wait for your review at the top of the Mistracker library; nothing is saved without you.",
+		"Find finished practice problems where you had a real miss but got no mistake entry, such as sessions from before you installed Mistracker, and draft one entry for each. Drafts wait for your review at the top of the Mistracker library; nothing is saved without you. Drafting uses your Cheap model from LearnHarness, one request per problem, which can cost money on paid connections.",
 		true,
 	);
 	const runImport = runner(importing);
@@ -197,7 +158,6 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 	importing.status.before(confirm);
 	let confirmScope = childScope(signal);
 	const job = mountJobLine(ctx, importing.box, signal, {
-		kinds: ["import"],
 		showLast: true,
 		onJob: current => {
 			if (current?.running) confirm.hidden = true;
@@ -240,7 +200,6 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 			if (signal.aborted) return;
 			styleInput.disabled = false;
 			rulesText.textContent = view.defaultRules;
-			modelPicker = ctx.ui.mountModelPicker(pickerSlot, { value: view.settings.model, onChange: value => saveModel(value) }, { signal });
 			showSettings(view);
 		} catch (failure) {
 			if (!signal.aborted) writing.error.textContent = errorText(failure);
@@ -249,7 +208,7 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 
 	const data = section(
 		"Data",
-		"Export your saved mistakes as Markdown to read or give to an AI, or as JSON to back up everything, including drafts to review, subject looks and these settings. Importing a JSON export adds what you don't have yet and updates entries it has newer edits for; settings you chose here stay.",
+		"Export your saved mistakes as Markdown to read or give to an AI, or as JSON to back up everything, including drafts to review, subject looks and your writing style. Importing a JSON export adds what you don't have yet and updates entries it has newer edits for; a writing style or look you chose here stays.",
 		true,
 	);
 	const runData = runner(data);
@@ -275,7 +234,7 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 			void runData(async () => {
 				const result = await call(ctx, "import-json", { text: await file.text() });
 				// Otherwise this page would still show, and could save again, the settings from before.
-				if (result.style === "restored" || result.model === "restored") showSettings(await call(ctx, "get-settings", {}));
+				if (result.style === "restored") showSettings(await call(ctx, "get-settings", {}));
 				return importText(result);
 			});
 		},
@@ -283,66 +242,6 @@ export function mountSettings(ctx: PluginFrontendContext, container: HTMLElement
 	);
 	data.actions.append(picker);
 	control(data.actions, { label: "Import JSON", variant: "outline", onClick: () => picker.click() });
-
-	const updates = section(
-		"Updates",
-		`Installed version: ${ctx.manifest.version}. Checking contacts GitHub; nothing is downloaded until you choose to update.`,
-		true,
-	);
-	const runUpdate = runner(updates);
-	const install = el(doc, "div", "mt-update-install");
-	install.hidden = true;
-	updates.status.before(install);
-	let installScope = childScope(signal);
-	const showInstalled = (version: string) => {
-		install.hidden = true;
-		return `Mistracker ${version} is installed. Restart LearnHarness to finish updating.`;
-	};
-	/** Offer the Update button. Mistracker can't ask the host for its version, so an update
-	 * that needs a newer LearnHarness than this copy installs only once you confirm you have it. */
-	const offerInstall = (requiresAppVersion?: string) => {
-		installScope.abort();
-		installScope = childScope(signal);
-		install.replaceChildren();
-		install.hidden = false;
-		if (requiresAppVersion) {
-			const notice = el(doc, "p", "mt-settings-hint mt-update-notice");
-			notice.append(
-				`This update needs LearnHarness ${requiresAppVersion} or newer. Check the version under `,
-				el(doc, "strong", undefined, "Settings → General"),
-				" in LearnHarness before you install.",
-			);
-			install.append(notice);
-		}
-		const actions = el(doc, "div", "mt-actions");
-		install.append(actions);
-		button(ctx, actions, installScope.signal, {
-			size: "xs",
-			label: requiresAppVersion ? `I have LearnHarness ${requiresAppVersion} or newer, update` : "Update",
-			onClick: () =>
-				runUpdate(async () => {
-					updates.status.textContent = "Downloading and installing…";
-					const result = await call(ctx, "install-update", requiresAppVersion ? { acceptAppVersion: requiresAppVersion } : {});
-					if ("installed" in result) return showInstalled(result.installed);
-					offerInstall(result.requiresAppVersion);
-					return "Nothing was installed.";
-				}),
-		});
-	};
-	control(updates.actions, {
-		label: "Check for updates",
-		variant: "outline",
-		onClick: () =>
-			runUpdate(async () => {
-				// A failed check leaves nothing to install, so don't keep offering the last one.
-				install.hidden = true;
-				const result = await call(ctx, "check-update", {});
-				if (result.installed) return showInstalled(result.installed);
-				if (!result.newer) return `You have the latest version (${result.current}).`;
-				offerInstall(result.requiresAppVersion);
-				return `Mistracker ${result.latest} is available.`;
-			}),
-	});
 
 	return () => {
 		scope.abort();

@@ -1,8 +1,8 @@
 /** Plugin-owned JSON store under ctx.dataDirectory (pattern from Flashcards' store.cjs). */
 import fs from "node:fs";
 import path from "node:path";
-import { createHash, randomUUID } from "node:crypto";
-import { UNDO_RETENTION_MS, WRITING_FORMAT, type Cause, type Entry, type Settings, type SubjectLook, type SubjectLookRecord } from "./contract.ts";
+import { randomUUID } from "node:crypto";
+import { UNDO_RETENTION_MS, type Cause, type Entry, type Settings, type SubjectLook, type SubjectLookRecord } from "./contract.ts";
 import { errorText } from "./util.ts";
 
 /** What an import decided for one concluded problem, so it is not drafted (or paid for) twice. */
@@ -86,6 +86,18 @@ function atomicWrite(file: string, content: string): void {
 	}
 }
 
+/** Up to 0.5.0 an entry could hold a suggested rewrite, a subject could have an emoji and the settings
+ * a drafting model. Nothing shows them any more, so drop them: an old suggestion would otherwise come
+ * back after a downgrade and replace text edited since, and an unseen emoji would count as the
+ * subject's chosen look. */
+function dropRetired(state: StoreState): void {
+	for (const entry of Object.values(state.entries) as (Entry & { rewrite?: unknown })[]) delete entry.rewrite;
+	delete (state.settings as Settings & { model?: unknown }).model;
+	state.subjectLooks = (state.subjectLooks as (SubjectLookRecord & { emoji?: unknown })[])
+		.map(({ emoji: _emoji, ...look }) => look)
+		.filter(look => look.icon || look.color);
+}
+
 export function openStore(directory: string): Store {
 	fs.mkdirSync(directory, { recursive: true });
 	const file = path.join(directory, STORE_FILE);
@@ -104,6 +116,7 @@ export function openStore(directory: string): Store {
 	state.settings.customStyle ??= "";
 	state.imports ??= {};
 	if (!Array.isArray(state.subjectLooks)) state.subjectLooks = [];
+	dropRetired(state);
 	return {
 		get: () => state,
 		change(update) {
@@ -176,7 +189,7 @@ export function renameSubject(state: StoreState, from: string, to: string, now: 
 /** Set or clear (with an empty look) the learner's own look for a subject. */
 export function setSubjectLook(state: StoreState, subject: string, look: SubjectLook): void {
 	state.subjectLooks = state.subjectLooks.filter(record => record.subject !== subject);
-	if (look.icon || look.emoji || look.color) state.subjectLooks.push({ subject, ...look });
+	if (look.icon || look.color) state.subjectLooks.push({ subject, ...look });
 }
 
 /** Is this an unsaved entry (pending, dismissed or deleted) last changed more than the
@@ -198,26 +211,9 @@ export function pruneEntries(state: StoreState, now: number): number {
 	return removed;
 }
 
-/** Entries without a style were written before 0.4.0: writing format 1, default style. */
-export const LEGACY_STYLE = "1:default";
-
-/** Identifies the writing rules an entry was written under: the built-in format version and
- * the learner's custom style. Entries whose style differs from the current one can be rewritten. */
-export function styleKey(customStyle: string, format = WRITING_FORMAT): string {
-	const custom = customStyle.trim();
-	return `${format}:${custom ? createHash("sha256").update(custom).digest("hex").slice(0, 12) : "default"}`;
-}
-
-export const entryStyle = (entry: Entry) => entry.style ?? LEGACY_STYLE;
-
-/** Entries waiting for review in the library: imported drafts and suggested rewrites, newest first. */
+/** Imported drafts waiting for review in the library, newest first. */
 export function reviewEntries(state: StoreState): Entry[] {
 	return Object.values(state.entries)
-		.filter(entry => (entry.status === "pending" && entry.origin === "import") || (entry.status === "saved" && entry.rewrite))
+		.filter(entry => entry.status === "pending" && entry.origin === "import")
 		.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-}
-
-/** Saved entries written in another style than `style`, with no rewrite already waiting. */
-export function outdatedEntries(state: StoreState, style: string): Entry[] {
-	return Object.values(state.entries).filter(entry => entry.status === "saved" && !entry.rewrite && entryStyle(entry) !== style);
 }

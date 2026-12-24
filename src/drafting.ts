@@ -1,24 +1,18 @@
-/** Background model tasks that write entries: drafting one from a past practice problem,
- * and rewriting a saved one in the current writing style. */
+/** The background model task that drafts an entry from a past practice problem. */
 import type { PluginBackendContext } from "learnharness-plugin-api";
-import { validateField, validateFields, type Cause, type Entry, type EntryFields, type RewriteFields } from "./contract.ts";
+import { validateFields, type Cause, type EntryFields } from "./contract.ts";
 import type { ProblemContext } from "./backfill.ts";
 import { WHEN_RULES, WRITING_RULES, customStyleSection } from "./instructions.ts";
-import { DRAFT_RESULT_SCHEMA, REWRITE_RESULT_SCHEMA } from "./schema.ts";
-import { asRecord } from "./util.ts";
+import { DRAFT_RESULT_SCHEMA } from "./schema.ts";
 
 type WorkerDefinition = Parameters<PluginBackendContext["workers"]["register"]>[0];
 
 export const DRAFT_WORKER = "draft-entry-v1";
-export const REWRITE_WORKER = "rewrite-entry-v1";
 
 /** Accepted, immutable task input; validateResult reads it back. */
 export interface DraftInput {
 	key: string;
 	causes: Cause[];
-}
-export interface RewriteInput {
-	entryId: string;
 }
 
 export interface DraftResult {
@@ -42,14 +36,6 @@ export const DRAFT_INSTRUCTIONS = [
 	`${SUBMIT} Submit \`{"entry": {"subject", "concept", "cause", "whyHappened", "howToAvoid"}}\` or \`{"entry": null}\`.`,
 ].join("\n");
 
-export const REWRITE_INSTRUCTIONS = [
-	"You rewrite entries in Mistracker, a learner's mistake tracker, so they follow the writing rules below and the learner's writing preferences, when given. Keep the meaning: the same idea, the same mistake, the same fix. Use the transcript, when given, to get the facts right, and add nothing it does not support. If the entry already follows the rules, return it with only the changes the rules need.",
-	"",
-	WRITING_RULES,
-	"",
-	`${SUBMIT} Submit \`{"concept", "whyHappened", "howToAvoid"}\`.`,
-].join("\n");
-
 /** Check a draft result; throws feedback the model can act on. Returns trimmed fields or null. */
 export function checkDraft(result: unknown, input: DraftInput): EntryFields | null {
 	const entry = (result as { entry?: unknown } | null)?.entry;
@@ -63,16 +49,6 @@ export function checkDraft(result: unknown, input: DraftInput): EntryFields | nu
 	return fields;
 }
 
-/** Check a rewrite result; throws feedback the model can act on. Returns trimmed fields. */
-export function checkRewrite(result: unknown): RewriteFields {
-	const input = asRecord(result);
-	return {
-		concept: validateField("concept", input.concept),
-		whyHappened: validateField("whyHappened", input.whyHappened),
-		howToAvoid: validateField("howToAvoid", input.howToAvoid),
-	};
-}
-
 export const draftWorker: WorkerDefinition = {
 	id: DRAFT_WORKER,
 	instructions: DRAFT_INSTRUCTIONS,
@@ -82,22 +58,7 @@ export const draftWorker: WorkerDefinition = {
 	},
 };
 
-export const rewriteWorker: WorkerDefinition = {
-	id: REWRITE_WORKER,
-	instructions: REWRITE_INSTRUCTIONS,
-	resultSchema: REWRITE_RESULT_SCHEMA,
-	validateResult: result => {
-		checkRewrite(result);
-	},
-};
-
 const quoted = (values: readonly string[]) => values.map(value => JSON.stringify(value)).join(", ");
-
-function withStyle(parts: string[], customStyle: string): string {
-	const style = customStyleSection(customStyle);
-	if (style) parts.push("", style);
-	return parts.join("\n");
-}
 
 /** `sessionSubjects` are the subjects of other entries from the same session. */
 export function draftPrompt(
@@ -116,19 +77,7 @@ export function draftPrompt(
 	];
 	if (sessionSubjects.length) parts.push(`Subjects already used for this session: ${quoted(sessionSubjects)}.`);
 	parts.push("", "## Transcript", problem.transcript);
-	return withStyle(parts, customStyle);
-}
-
-export function rewritePrompt(entry: Entry, problem: ProblemContext | undefined, customStyle: string): string {
-	const parts = [
-		"## Entry to rewrite",
-		`Subject: ${entry.subject}`,
-		`Cause: ${entry.cause}`,
-		`Concept: ${entry.concept}`,
-		`Why it happened: ${entry.whyHappened}`,
-		`How to avoid: ${entry.howToAvoid}`,
-	];
-	if (problem) parts.push("", "## Transcript of the problem", problem.transcript);
-	else if (entry.problemStatement.trim()) parts.push("", "## Problem", entry.problemStatement.trim());
-	return withStyle(parts, customStyle);
+	const style = customStyleSection(customStyle);
+	if (style) parts.push("", style);
+	return parts.join("\n");
 }

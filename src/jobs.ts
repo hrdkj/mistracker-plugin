@@ -1,23 +1,19 @@
-/** Import from practice sessions and rewrites in the current style: background model tasks,
- * one per entry, run as the one job that may be running at a time. */
+/** Import from practice sessions: background model tasks, one per problem, run as the one job
+ * that may be running at a time. */
 import { randomUUID } from "node:crypto";
 import type { PluginBackendContext, PluginModelSpec } from "learnharness-plugin-api";
-import { FIELD_LABELS, JOB_TOPIC, STOP_AFTER_FAILURES, type Entry, type EntryFields, type Handlers, type JobStatus, type ModelChoice } from "./contract.ts";
-import { findMissedProblems, problemForEntry, problemKey, type MissedProblem, type ProblemContext, type SessionRecord } from "./backfill.ts";
-import { DRAFT_WORKER, REWRITE_WORKER, checkDraft, checkRewrite, draftPrompt, rewritePrompt, type DraftInput, type RewriteInput } from "./drafting.ts";
-import { entryStyle, knownSubjects, outdatedEntries, sessionSubjects, styleKey, type Store } from "./store.ts";
+import { JOB_TOPIC, STOP_AFTER_FAILURES, type Entry, type Handlers, type JobStatus, type ModelChoice } from "./contract.ts";
+import { findMissedProblems, problemKey, type MissedProblem, type SessionRecord } from "./backfill.ts";
+import { DRAFT_WORKER, checkDraft, draftPrompt, type DraftInput } from "./drafting.ts";
+import { knownSubjects, sessionSubjects, type Store } from "./store.ts";
 import { errorText } from "./util.ts";
 
-/** Model tasks run at once during an import or rewrite. */
+/** Model tasks run at once during an import. */
 const CONCURRENCY = 3;
 const TASK_TIMEOUT_MS = 5 * 60_000;
 const TASK_MAX_TURNS = 4;
 /** Sessions a scan parses before it yields to the event loop. */
 const SCAN_BATCH = 10;
-
-/** Has the entry changed since `before`? Compares the text too, in case two changes share a timestamp. */
-const edited = (current: Entry, before: Entry) =>
-	current.updatedAt !== before.updatedAt || (Object.keys(FIELD_LABELS) as (keyof EntryFields)[]).some(key => current[key] !== before[key]);
 
 /** One model task of a job, with how to store its result. */
 interface JobItem {
@@ -34,25 +30,16 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 	const notifyJob = () => {
 		if (!ctx.signal.aborted) ctx.events.emit(JOB_TOPIC);
 	};
-	const currentStyle = () => styleKey(store.get().settings.customStyle);
 
-	/** The model that writes imports and rewrites: the learner's choice, else the host's
-	 * conversation default, else its cheap slot. Never a silent fallback to another model. */
+	/** The model that drafts imports: the one in LearnHarness's Cheap slot, which LearnHarness also
+	 * uses for background work such as grading. Never a silent fallback to another model. */
 	const resolveModel = async (): Promise<{ spec: PluginModelSpec; name: string }> => {
 		const catalog = await ctx.inference.catalog();
 		if (ctx.signal.aborted) throw new Error("Mistracker is not active.");
-		const chosen = store.get().settings.model;
-		const pin: { model: { provider: string; id: string }; thinkingLevel?: PluginModelSpec["thinkingLevel"] } | null = chosen
-			? { model: chosen }
-			: (catalog.defaults ?? catalog.slots?.cheap ?? null);
-		if (!pin) throw new Error("No model is configured. Choose one in Mistracker's settings, or set a default model in LearnHarness.");
+		const pin = catalog.slots?.cheap;
+		if (!pin) throw new Error("No Cheap model is set. Choose one in LearnHarness under Settings → Agent.");
 		const entry = catalog.models.find(model => model.provider === pin.model.provider && model.id === pin.model.id);
-		if (!entry)
-			throw new Error(
-				chosen
-					? "The model chosen in Mistracker's settings is not available. Choose another one."
-					: "The default model is not available. Choose a model in Mistracker's settings.",
-			);
+		if (!entry) throw new Error("Your Cheap model is not available. Choose another one in LearnHarness under Settings → Agent.");
 		const thinkingLevel = pin.thinkingLevel && entry.supportedLevels.includes(pin.thinkingLevel) ? pin.thinkingLevel : undefined;
 		return { spec: { ...pin.model, ...(thinkingLevel ? { thinkingLevel } : {}) }, name: entry.name };
 	};
@@ -135,10 +122,9 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 		}
 	};
 
-	const startJob = (kind: JobStatus["kind"], items: JobItem[], model: { spec: PluginModelSpec; name: string }) => {
-		if (job?.running) throw new Error("An import or rewrite is already running.");
+	const startJob = (items: JobItem[], model: { spec: PluginModelSpec; name: string }) => {
+		if (job?.running) throw new Error("An import is already running.");
 		const status: JobStatus = {
-			kind,
 			model: model.name,
 			total: items.length,
 			done: 0,
@@ -203,7 +189,7 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 		return { sessions: sessions.length, busy, problems: found.filter(problem => !handled.has(problem.key)) };
 	};
 
-	const draftItem = (problem: MissedProblem, customStyle: string, style: string): JobItem => {
+	const draftItem = (problem: MissedProblem, customStyle: string): JobItem => {
 		const input: DraftInput = { key: problem.key, causes: [...problem.causes] };
 		return {
 			definition: DRAFT_WORKER,
@@ -230,38 +216,9 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 						toolCallId: problem.concludeCallId,
 						createdAt: problem.concludedAt ?? at,
 						updatedAt: at,
-						style,
 					};
 					state.entries[entry.id] = entry;
 					state.imports[problem.key] = { at, entryId: entry.id };
-					return "written" as const;
-				});
-				if (kind === "written") notify();
-				return kind;
-			},
-		};
-	};
-
-	/** The prompt is built from the entry as it is when the task starts, and the result is
-	 * dropped if the learner edits the entry while the model writes, so **Accept** never
-	 * replaces text the learner wrote after the suggestion was made. */
-	const rewriteItem = (entry: Entry, problem: ProblemContext | undefined, customStyle: string, style: string): JobItem => {
-		const input: RewriteInput = { entryId: entry.id };
-		let basis = entry;
-		return {
-			definition: REWRITE_WORKER,
-			input,
-			prompt: () => {
-				const entries = store.get().entries;
-				if (Object.hasOwn(entries, entry.id)) basis = entries[entry.id]!;
-				return rewritePrompt(basis, problem, customStyle);
-			},
-			apply: result => {
-				const fields = checkRewrite(result);
-				const kind = store.change(state => {
-					const current = Object.hasOwn(state.entries, entry.id) ? state.entries[entry.id] : undefined;
-					if (current?.status !== "saved" || current.rewrite || entryStyle(current) === style || edited(current, basis)) return "skipped" as const;
-					current.rewrite = { ...fields, style, createdAt: new Date().toISOString() };
 					return "written" as const;
 				});
 				if (kind === "written") notify();
@@ -278,31 +235,16 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 		},
 
 		"start-import": async () => {
-			if (job?.running) throw new Error("An import or rewrite is already running.");
+			if (job?.running) throw new Error("An import is already running.");
 			const model = await resolveModel();
 			const { problems } = await scan();
 			const { customStyle } = store.get().settings;
-			const style = currentStyle();
 			return {
 				job: startJob(
-					"import",
-					problems.map(problem => draftItem(problem, customStyle, style)),
+					problems.map(problem => draftItem(problem, customStyle)),
 					model,
 				),
 			};
-		},
-
-		/** Suggest rewrites for saved entries written in an older format or another custom style. */
-		"start-rewrite": async () => {
-			if (job?.running) throw new Error("An import or rewrite is already running.");
-			const model = await resolveModel();
-			const { customStyle } = store.get().settings;
-			const style = currentStyle();
-			const items = outdatedEntries(store.get(), style).map(entry => {
-				const session = entry.chatId ? readSession(entry.chatId) : null;
-				return rewriteItem(entry, session ? problemForEntry(session, entry.toolCallId) : undefined, customStyle, style);
-			});
-			return { job: startJob("rewrite", items, model) };
 		},
 
 		"get-job": () => ({ job: job ?? null }),
@@ -322,5 +264,5 @@ export function createJobs(ctx: PluginBackendContext, store: Store, notify: () =
 		},
 	} satisfies Partial<Handlers>;
 
-	return { operations, modelChoice, current: () => job ?? null };
+	return { operations, current: () => job ?? null };
 }

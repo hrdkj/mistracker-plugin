@@ -4,7 +4,7 @@ import { isRecord } from "./util.ts";
 export const TOOL_NAME = "propose_mistake";
 export const LIST_TOOL_NAME = "list_mistakes";
 export const CHANGED_TOPIC = "changed";
-/** Progress of an import or rewrite job; carries no data, re-read with get-job. */
+/** Progress of an import; carries no data, re-read with get-job. */
 export const JOB_TOPIC = "job";
 
 /** What went wrong, as the learner reads it. The agent picks one; it is the only classification stored. */
@@ -52,13 +52,6 @@ export const CAUSE_GROUP_HINTS: Record<CauseGroup, string> = {
 	method: "Correct, but a better method exists",
 };
 
-/** Version of the built-in rules for how an entry is written (instructions.ts WRITING_RULES).
- * Bump it in a release that changes those rules: saved entries written under an older
- * version are then offered a rewrite in the library.
- * 1: up to 0.3.0. 2: 0.4.0, word limits, one idea per sentence, How to avoid as a command,
- * one gap per entry, code templates outside the word limit. */
-export const WRITING_FORMAT = 2;
-
 /** Maximum length of the learner's own writing-style instructions. */
 export const CUSTOM_STYLE_LIMIT = 2000;
 
@@ -76,15 +69,6 @@ export interface EntryFields {
 	howToAvoid: string;
 }
 
-/** The fields a rewrite may change; subject and cause stay as the learner left them. */
-export type RewriteFields = Pick<EntryFields, "concept" | "whyHappened" | "howToAvoid">;
-
-/** A suggested rewrite of a saved entry in the current writing style, awaiting review. */
-export interface Rewrite extends RewriteFields {
-	style: string;
-	createdAt: string;
-}
-
 export interface Entry extends EntryFields {
 	id: string;
 	status: EntryStatus;
@@ -97,15 +81,10 @@ export interface Entry extends EntryFields {
 	updatedAt: string;
 	/** "import" for drafts made from past sessions; absent for the practice agent's proposals. */
 	origin?: "import";
-	/** Writing format and custom style the text was written in (see styleKey); absent means format 1, default style. */
-	style?: string;
-	rewrite?: Rewrite;
 }
 
 /** Plugin settings, edited in Mistracker's settings page and carried by the JSON export. */
 export interface Settings {
-	/** Model for drafting imports and rewrites; absent uses the host's conversation default. */
-	model?: { provider: string; id: string };
 	/** The learner's own instructions for how entries are written; empty for the defaults. */
 	customStyle: string;
 }
@@ -116,13 +95,6 @@ export function validateCustomStyle(value: unknown): string {
 	const style = value.trim();
 	if (style.length > CUSTOM_STYLE_LIMIT) throw new Error(`Writing style must be at most ${CUSTOM_STYLE_LIMIT} characters.`);
 	return style;
-}
-
-/** Validate the learner's choice of drafting model. */
-export function validateModel(value: unknown): NonNullable<Settings["model"]> {
-	const model = value as { provider?: unknown; id?: unknown } | null | undefined;
-	if (!model || typeof model.provider !== "string" || !model.provider || typeof model.id !== "string" || !model.id) throw new Error("Choose a model.");
-	return { provider: model.provider, id: model.id };
 }
 
 export const FIELD_LIMITS: Record<Exclude<keyof EntryFields, "cause">, number> = {
@@ -243,8 +215,6 @@ export type SubjectColor = keyof typeof SUBJECT_COLORS;
 /** A learner's own picture and colour for a subject. A part left out is guessed from the name. */
 export interface SubjectLook {
 	icon?: SubjectIcon;
-	/** An emoji or one or two other characters, shown in place of a picture. */
-	emoji?: string;
 	color?: SubjectColor;
 }
 
@@ -252,28 +222,15 @@ export interface SubjectLookRecord extends SubjectLook {
 	subject: string;
 }
 
-const EMOJI_CODE_UNITS = 16;
-const EMOJI_CHARACTERS = 2;
-
 /** Validate a subject's look; returns only the parts that were set. */
 export function validateSubjectLook(value: unknown): SubjectLook {
 	if (!isRecord(value)) throw new Error("Choose a picture and colour for the subject.");
-	for (const key of Object.keys(value)) if (key !== "icon" && key !== "emoji" && key !== "color") throw new Error(`Unknown field: ${key}.`);
+	for (const key of Object.keys(value)) if (key !== "icon" && key !== "color") throw new Error(`Unknown field: ${key}.`);
 	const look: SubjectLook = {};
 	if (value.icon !== undefined) {
 		if (!(SUBJECT_ICONS as readonly unknown[]).includes(value.icon)) throw new Error("Choose one of the pictures shown.");
 		look.icon = value.icon as SubjectIcon;
 	}
-	if (value.emoji !== undefined) {
-		if (typeof value.emoji !== "string") throw new Error("The emoji must be text.");
-		const emoji = value.emoji.trim();
-		if (emoji) {
-			const characters = [...new Intl.Segmenter().segment(emoji)].length;
-			if (characters > EMOJI_CHARACTERS || emoji.length > EMOJI_CODE_UNITS || /\s/.test(emoji)) throw new Error("Use one emoji, or one or two characters.");
-			look.emoji = emoji;
-		}
-	}
-	if (look.icon && look.emoji) throw new Error("Choose a picture or an emoji, not both.");
 	if (value.color !== undefined) {
 		if (typeof value.color !== "string" || !Object.hasOwn(SUBJECT_COLORS, value.color)) throw new Error("Choose one of the colours shown.");
 		look.color = value.color as SubjectColor;
@@ -295,20 +252,19 @@ export function pickFields(entry: EntryFields): EntryFields {
 	return { subject, concept, cause, whyHappened, howToAvoid };
 }
 
-/** An import or rewrite stops once this many requests in a row got no answer from the model
+/** An import stops once this many requests in a row got no answer from the model
  * (a wrong key, no credit, no network), since the rest would fail the same way. */
 export const STOP_AFTER_FAILURES = 3;
 
-/** Progress of the one import or rewrite job that can run at a time. */
+/** Progress of the one import that can run at a time. */
 export interface JobStatus {
-	kind: "import" | "rewrite";
 	/** Display name of the model writing the entries. */
 	model: string;
 	total: number;
 	done: number;
-	/** Entries drafted (import) or rewrites suggested (rewrite). */
+	/** Entries drafted. */
 	written: number;
-	/** Import only: problems the drafter judged not worth an entry. */
+	/** Problems the drafter judged not worth an entry. */
 	empty: number;
 	failed: number;
 	running: boolean;
@@ -324,9 +280,6 @@ export interface ExportFile {
 	content: string;
 }
 
-/** What an import did with a setting the file carries: filled it in, or kept the different one already here. */
-export type ImportedSetting = "restored" | "kept";
-
 export interface ImportResult {
 	added: number;
 	updated: number;
@@ -335,9 +288,9 @@ export interface ImportResult {
 	drafts: number;
 	/** Subjects whose picture or colour was filled in. */
 	looks: number;
-	/** Absent when the file has none, or the same one. */
-	style?: ImportedSetting;
-	model?: ImportedSetting;
+	/** Whether the file's writing style was filled in, or the learner's different one kept. Absent
+	 * when the file has none, or the same one. */
+	style?: "restored" | "kept";
 }
 
 /** A model the backend can use, or why it can't use one. */
@@ -359,7 +312,7 @@ export interface Operations {
 	"restore-entry": { input: { id: string }; output: EntryResult };
 	"list-entries": {
 		input: NoInput;
-		output: { entries: Entry[]; subjects: string[]; looks: SubjectLookRecord[]; review: Entry[]; outdated: number; job: JobStatus | null };
+		output: { entries: Entry[]; subjects: string[]; looks: SubjectLookRecord[]; review: Entry[]; job: JobStatus | null };
 	};
 	"update-entry": { input: { id: string; edits: Partial<EntryFields> }; output: EntryResult };
 	"delete-entry": { input: { id: string }; output: EntryResult };
@@ -369,21 +322,12 @@ export interface Operations {
 	"export-markdown": { input: NoInput; output: ExportFile };
 	"export-json": { input: NoInput; output: ExportFile };
 	"import-json": { input: { text: string }; output: ImportResult };
-	"get-settings": { input: NoInput; output: ModelChoice & { settings: Settings; defaultRules: string } };
-	"save-settings": { input: { customStyle?: string; model?: Settings["model"] | null }; output: { settings: Settings; outdated: number } };
+	"get-settings": { input: NoInput; output: { settings: Settings; defaultRules: string } };
+	"save-settings": { input: { customStyle: string }; output: { settings: Settings } };
 	"scan-sessions": { input: NoInput; output: ModelChoice & { sessions: number; busy: number; problems: number } };
 	"start-import": { input: NoInput; output: { job: JobStatus } };
-	"start-rewrite": { input: NoInput; output: { job: JobStatus } };
 	"get-job": { input: NoInput; output: JobResult };
 	"cancel-job": { input: NoInput; output: JobResult };
-	"accept-rewrite": { input: { id: string; edits?: Partial<EntryFields> }; output: EntryResult };
-	"dismiss-rewrite": { input: { id: string }; output: EntryResult };
-	/** `installed` once this run installed an update; otherwise `latest` and `newer`, plus
-	 * `requiresAppVersion` when the update needs a newer LearnHarness than this copy does. */
-	"check-update": { input: NoInput; output: { current: string; latest?: string; newer?: boolean; requiresAppVersion?: string; installed?: string } };
-	/** `acceptAppVersion` confirms the learner has that LearnHarness. Without the confirmation an
-	 * update that needs it installs nothing and returns `requiresAppVersion` instead. */
-	"install-update": { input: { acceptAppVersion?: string }; output: { installed: string } | { requiresAppVersion: string } };
 }
 
 export type OperationName = keyof Operations;

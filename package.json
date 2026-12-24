@@ -14,7 +14,7 @@
     "typecheck": "tsc -p tsconfig.browser.json && tsc -p tsconfig.node.json && tsc -p tsconfig.frontend-tests.json",
     "test": "tsx --test tests/*.test.ts",
     "package": "npm run build && node scripts/package.mjs",
-    "verify-zip": "tsx scripts/verify-zip.mjs",
+    "verify-zip": "node scripts/verify-zip.mjs",
     "lint": "biome check --error-on-warnings",
     "format": "biome format --write"
   },

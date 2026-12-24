@@ -10,7 +10,7 @@ export const WHEN_RULES = [
 	"- the learner noticed and corrected the error themselves during the attempt.",
 ].join("\n");
 
-/** How an entry is written. Bump WRITING_FORMAT in contract.ts whenever this changes. */
+/** How an entry is written. */
 export const WRITING_RULES = [
 	"### Writing the entry",
 	'Write it like a sharp classmate\'s margin note, read in a quick scan before an exam: plain words, short, specific to this trap. Do not write "the learner", do not restate the problem, do not open with filler.',

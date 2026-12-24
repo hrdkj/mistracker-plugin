@@ -2,12 +2,12 @@ name: Set up Mistracker
 description: Check out LearnHarness next to this repository, generate the plugin SDK types and install dependencies.
 inputs:
   learnharness-ref:
-    # The commit of LearnHarness tag v0.6.0, pinned so a moved tag can't change what `npm run sdk`
+    # The commit of LearnHarness tag v0.9.0, pinned so a moved tag can't change what `npm run sdk`
     # runs. Keep the tag at manifest.json's minAppVersion, so CI fails if the plugin uses a newer
     # host API. To raise it, see AGENTS.md rule 6.
     # package-lock.json pins the SDK's peer versions: run `npm install` after changing it.
     description: LearnHarness commit to build the SDK types from.
-    default: a63664767ebdd7e5af08f7f501b720e02b2ddc32 # v0.6.0
+    default: cbc191211457e289de8877a64e91919779aa601c # v0.9.0
 runs:
   using: composite
   steps:

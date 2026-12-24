@@ -16,7 +16,7 @@ export function subscribeRefresh(signal: AbortSignal, refresh: () => void): void
 	signal.addEventListener("abort", () => refreshers.delete(refresh), { once: true });
 }
 
-/** Refresh hooks for import and rewrite progress; fed by the job topic and onResync. */
+/** Refresh hooks for import progress; fed by the job topic and onResync. */
 export const jobRefreshers = new Set<() => void>();
 
 export function subscribeJob(signal: AbortSignal, refresh: () => void): void {

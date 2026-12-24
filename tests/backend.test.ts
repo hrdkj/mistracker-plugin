@@ -322,31 +322,30 @@ test("exports saved entries and imports a JSON export, skipping entries already 
 	assert.equal((await target.call("list-entries")).entries.length, 2);
 });
 
-test("a JSON export restores the writing style, model, subject looks and drafts on a fresh install", async () => {
+test("a JSON export restores the writing style, subject looks and drafts on a fresh install", async () => {
 	const source = setup();
 	const saved = (await source.tool().execute("a", fields)).details.proposalId;
 	const pending = (await source.tool().execute("b", { ...fields, concept: "Not decided yet" })).details.proposalId;
 	const dismissed = (await source.tool().execute("c", fields)).details.proposalId;
 	await source.call("save-proposal", { id: saved });
 	await source.call("dismiss-proposal", { id: dismissed });
-	await source.call("save-settings", { customStyle: "Write in Spanish.", model: { provider: "acme", id: "cheap" } });
+	await source.call("save-settings", { customStyle: "Write in Spanish." });
 	await source.call("set-subject-look", { subject: "Statistics", look: { icon: "sigma", color: "rose" } });
 	const text = (await source.call("export-json")).content;
 
 	const target = setup();
-	assert.deepEqual(await target.call("import-json", { text }), { added: 1, updated: 0, skipped: 0, drafts: 1, looks: 1, style: "restored", model: "restored" });
+	assert.deepEqual(await target.call("import-json", { text }), { added: 1, updated: 0, skipped: 0, drafts: 1, looks: 1, style: "restored" });
 	const view = await target.call("get-settings");
-	assert.deepEqual(view.settings, { customStyle: "Write in Spanish.", model: { provider: "acme", id: "cheap" } });
+	assert.deepEqual(view.settings, { customStyle: "Write in Spanish." });
 	assert.match(target.registrations.instructions[0]!.text, /Write in Spanish\./, "the practice agent follows the restored style at once");
 	assert.deepEqual((await target.call("list-entries")).looks, [{ subject: "Statistics", icon: "sigma", color: "rose" }]);
 	assert.equal((await target.call("get-proposal", { id: pending })).entry.status, "pending", "its session card still offers Save and Dismiss");
 	assert.equal((await target.call("get-proposal", { id: dismissed })).entry, null);
 
 	const own = setup();
-	await own.call("save-settings", { customStyle: "Keep it short.", model: { provider: "acme", id: "strong" } });
-	const result = await own.call("import-json", { text });
-	assert.deepEqual([result.style, result.model], ["kept", "kept"]);
-	assert.deepEqual((await own.call("get-settings")).settings, { customStyle: "Keep it short.", model: { provider: "acme", id: "strong" } });
+	await own.call("save-settings", { customStyle: "Keep it short." });
+	assert.equal((await own.call("import-json", { text })).style, "kept");
+	assert.deepEqual((await own.call("get-settings")).settings, { customStyle: "Keep it short." });
 	assert.match(own.registrations.instructions[0]!.text, /Keep it short\./);
 });
 
@@ -395,33 +394,26 @@ test("a subject's chosen look is saved, validated, follows a rename and gives wa
 	assert.deepEqual((await call("list-entries")).looks, []);
 
 	assert.deepEqual(await call("set-subject-look", { subject: "Neuro", look: { icon: "brain", color: "pink" } }), { look: { icon: "brain", color: "pink" } });
-	assert.deepEqual(await call("set-subject-look", { subject: "Psychology", look: { emoji: " 🧠 " } }), { look: { emoji: "🧠" } });
+	assert.deepEqual(await call("set-subject-look", { subject: "Psychology", look: { color: "teal" } }), { look: { color: "teal" } });
 	assert.deepEqual((await call("list-entries")).looks, [
 		{ subject: "Neuro", icon: "brain", color: "pink" },
-		{ subject: "Psychology", emoji: "🧠" },
+		{ subject: "Psychology", color: "teal" },
 	]);
 
 	await assert.rejects(async () => call("set-subject-look", { subject: "Neuro", look: { icon: "unicorn" } }), /Choose one of the pictures shown/);
 	await assert.rejects(async () => call("set-subject-look", { subject: "Neuro", look: { color: "toString" } }), /Choose one of the colours shown/);
-	await assert.rejects(async () => call("set-subject-look", { subject: "Neuro", look: { icon: "brain", emoji: "🧠" } }), /not both/);
-	await assert.rejects(async () => call("set-subject-look", { subject: "Neuro", look: { emoji: "abc" } }), /one or two characters/);
 	await assert.rejects(async () => call("set-subject-look", { subject: "Neuro", look: { shape: "round" } }), /Unknown field: shape/);
 	await assert.rejects(async () => call("set-subject-look", { subject: "Chemistry", look: {} }), /no longer exists/);
-	assert.deepEqual(
-		await call("set-subject-look", { subject: "Neuro", look: { emoji: "👩‍🔬" } }),
-		{ look: { emoji: "👩‍🔬" } },
-		"one emoji may span many code points",
-	);
 
 	// A rename carries the look; merging into a subject with its own look keeps the target's.
 	await call("set-subject-look", { subject: "Neuro", look: { icon: "brain" } });
 	await call("rename-subject", { from: "Neuro", to: "Neuroscience" });
 	assert.deepEqual((await call("list-entries")).looks, [
-		{ subject: "Psychology", emoji: "🧠" },
+		{ subject: "Psychology", color: "teal" },
 		{ subject: "Neuroscience", icon: "brain" },
 	]);
 	await call("rename-subject", { from: "Neuroscience", to: "Psychology" });
-	assert.deepEqual((await call("list-entries")).looks, [{ subject: "Psychology", emoji: "🧠" }]);
+	assert.deepEqual((await call("list-entries")).looks, [{ subject: "Psychology", color: "teal" }]);
 
 	// An empty look goes back to the guess from the name.
 	await call("set-subject-look", { subject: "Psychology", look: {} });
