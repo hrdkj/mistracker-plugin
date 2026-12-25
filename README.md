@@ -98,7 +98,7 @@ Every mistake is editable right where you read it—on a session card, inside an
 
 ### 4. Review them with the practice agent
 
-Ask the practice agent about your saved mistakes, and it reads them to quiz you. For example:
+Ask the practice agent about your saved mistakes, and it reads them to quiz you. This works in **Practice** sessions only; a teaching session can't read your saved mistakes. For example:
 
 - "Drill me on my weak spots."
 - "My Deep Learning exam is next week. Quiz me on all my Deep Learning mistakes, one at a time."
